@@ -5,6 +5,7 @@ import { ProductsService } from '../../customer/data-access/products.service';
 import { OwnerService } from '../data-access/owner.service';
 import { Product, TechnicalSheet, TechnicalSheetIngredient, InsumoUnit, ComboSlot } from '../data-access/owner.models';
 import { ALLERGEN_TYPES } from '../../customer/data-access/customer.models';
+import { BrlInputDirective } from '../../../shared/ui/brl-input.directive';
 
 const DAYS_OF_WEEK = [
   { id: 0, name: "Domingo" },
@@ -19,7 +20,7 @@ const DAYS_OF_WEEK = [
 @Component({
   selector: 'app-menu-management',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, BrlInputDirective],
   template: `
     <div class="p-6 lg:p-8 space-y-6 text-foreground font-sans bg-background">
       <!-- ── Main View ── -->
@@ -166,22 +167,53 @@ const DAYS_OF_WEEK = [
               <span class="font-bold text-xs text-foreground/80">{{ day.name }}</span>
             </div>
             <div class="flex-1 relative">
-              <select 
-                [ngModel]="plateOfDayConfig()[day.id] || ''"
-                (ngModelChange)="savePlateOfDay(day.id, $event)"
-                class="w-full px-4 py-2.5 outline-none appearance-none pr-10 text-xs font-semibold text-foreground rounded-lg bg-white border border-border"
+              <button
+                type="button"
+                (click)="togglePlateOptions(day.id)"
+                [attr.aria-expanded]="openPlateDayId() === day.id"
+                class="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-white border border-border text-left text-xs font-semibold text-foreground hover:border-primary transition-colors"
               >
-                <option value="">Nenhum prato selecionado</option>
-                <option *ngFor="let p of availableMenuProducts()" [value]="p.id">{{ p.name }}</option>
-              </select>
-              <div class="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-muted-foreground">
-                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+                <span class="min-w-0 flex items-center gap-3">
+                  <img
+                    *ngIf="getProductImage(plateOfDayConfig()[day.id]); else emptyPlateImage"
+                    [src]="getProductImage(plateOfDayConfig()[day.id])"
+                    alt=""
+                    class="w-9 h-9 rounded-lg object-cover border border-border bg-muted flex-shrink-0"
+                  />
+                  <ng-template #emptyPlateImage>
+                    <span class="w-9 h-9 rounded-lg border border-dashed border-border bg-muted flex items-center justify-center text-muted-foreground flex-shrink-0">
+                      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+                    </span>
+                  </ng-template>
+                  <span class="truncate">{{ getProductName(plateOfDayConfig()[day.id]) || 'Selecionar prato ou combo' }}</span>
+                </span>
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" [style.transform]="openPlateDayId() === day.id ? 'rotate(180deg)' : 'none'" class="flex-shrink-0 transition-transform"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div
+                *ngIf="openPlateDayId() === day.id"
+                class="absolute z-30 left-0 right-0 bottom-full mb-2 max-h-72 overflow-y-auto rounded-xl border border-border bg-white p-2 shadow-xl"
+                role="listbox"
+              >
+                <button
+                  *ngFor="let p of availableMenuProducts()"
+                  type="button"
+                  role="option"
+                  [attr.aria-selected]="plateOfDayConfig()[day.id] === p.id"
+                  (click)="selectPlateOfDay(day.id, p.id)"
+                  class="w-full flex items-center gap-3 p-2 rounded-lg text-left hover:bg-muted transition-colors"
+                  [style.background]="plateOfDayConfig()[day.id] === p.id ? 'rgba(76,124,89,0.1)' : 'transparent'"
+                >
+                  <img [src]="p.image || '/assets/hero.png'" [alt]="p.name" class="w-11 h-11 rounded-lg object-cover border border-border flex-shrink-0" />
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate text-xs font-bold text-foreground">{{ p.name }}</span>
+                    <span class="block text-[10px] text-muted-foreground">{{ p.isCombo ? 'Combo' : 'Prato' }} · {{ formatCurrency(p.price) }}</span>
+                  </span>
+                  <svg *ngIf="plateOfDayConfig()[day.id] === p.id" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="text-primary flex-shrink-0"><polyline points="20 6 9 17 4 12"/></svg>
+                </button>
+                <p *ngIf="availableMenuProducts().length === 0" class="px-3 py-5 text-center text-xs text-muted-foreground">Nenhum item disponível.</p>
               </div>
             </div>
             
-            <div *ngIf="plateOfDayConfig()[day.id]" class="w-12 h-12 rounded-lg overflow-hidden flex-shrink-0 bg-black/10 border border-border">
-              <img [src]="getProductImage(plateOfDayConfig()[day.id])" class="w-full h-full object-cover" />
-            </div>
           </div>
         </div>
 
@@ -296,7 +328,14 @@ const DAYS_OF_WEEK = [
 
               <div class="space-y-1">
                 <label class="text-xs font-bold text-muted-foreground">URL da Imagem</label>
-                <input [(ngModel)]="formState.image" class="w-full px-4 py-2.5 rounded-xl border border-border bg-white text-foreground outline-none focus:border-primary text-sm" />
+                <div class="relative">
+                  <input [(ngModel)]="formState.image" class="w-full pl-4 pr-12 py-2.5 rounded-xl border border-border bg-white text-foreground outline-none focus:border-primary text-sm" />
+                  <button type="button" (click)="productImageFile.click()" title="Selecionar arquivo de imagem" class="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground hover:text-primary cursor-pointer">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+                  </button>
+                  <input #productImageFile type="file" accept="image/jpeg,image/png,image/webp" class="hidden" (change)="onImageSelected($event, 'product')" />
+                </div>
+                <p *ngIf="imageError()" class="text-[10px] text-destructive">{{ imageError() }}</p>
               </div>
 
               <div class="space-y-1">
@@ -313,7 +352,7 @@ const DAYS_OF_WEEK = [
                 </div>
                 <div class="space-y-1">
                   <label class="text-xs font-bold text-muted-foreground">Preço de Venda (R$)</label>
-                  <input type="number" step="0.01" [ngModel]="formState.price" (ngModelChange)="onPriceChange($event)" class="w-full px-4 py-2.5 rounded-xl border border-border bg-white text-foreground outline-none focus:border-primary text-sm font-bold" />
+                  <input brlInput type="text" inputmode="decimal" [ngModel]="formState.price" (ngModelChange)="onPriceChange($event)" class="w-full px-4 py-2.5 rounded-xl border border-border bg-white text-foreground outline-none focus:border-primary text-sm font-bold" />
                 </div>
                 <div class="space-y-1">
                   <label class="text-xs font-bold text-muted-foreground">Margem Alvo (%)</label>
@@ -517,11 +556,18 @@ const DAYS_OF_WEEK = [
               </div>
               <div class="space-y-1">
                 <label class="text-xs font-bold text-muted-foreground">Preço Especial (R$)</label>
-                <input type="number" step="0.01" [(ngModel)]="comboState.price" class="w-full px-4 py-2.5 rounded-xl border border-border bg-white text-foreground outline-none focus:border-primary text-sm font-bold" />
+                <input brlInput type="text" inputmode="decimal" [(ngModel)]="comboState.price" class="w-full px-4 py-2.5 rounded-xl border border-border bg-white text-foreground outline-none focus:border-primary text-sm font-bold" />
               </div>
               <div class="space-y-1">
                 <label class="text-xs font-bold text-muted-foreground">URL Imagem</label>
-                <input [(ngModel)]="comboState.image" class="w-full px-4 py-2.5 rounded-xl border border-border bg-white text-foreground outline-none focus:border-primary text-sm" />
+                <div class="relative">
+                  <input [(ngModel)]="comboState.image" class="w-full pl-4 pr-12 py-2.5 rounded-xl border border-border bg-white text-foreground outline-none focus:border-primary text-sm" />
+                  <button type="button" (click)="comboImageFile.click()" title="Selecionar arquivo de imagem" class="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground hover:text-primary cursor-pointer">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+                  </button>
+                  <input #comboImageFile type="file" accept="image/jpeg,image/png,image/webp" class="hidden" (change)="onImageSelected($event, 'combo')" />
+                </div>
+                <p *ngIf="imageError()" class="text-[10px] text-destructive">{{ imageError() }}</p>
               </div>
               <div class="space-y-1">
                 <label class="text-xs font-bold text-muted-foreground">Descrição do Combo</label>
@@ -610,6 +656,8 @@ export class MenuComponent {
   readonly deleteConfirmCombo = signal(false);
   readonly comboSaving = signal(false);
   readonly comboError = signal('');
+  readonly imageError = signal('');
+  readonly openPlateDayId = signal<number | null>(null);
 
   readonly tabs: { id: 'menu' | 'plateOfDay' | 'combos'; label: string }[] = [
     { id: 'menu', label: 'Lista de Produtos' },
@@ -662,7 +710,7 @@ export class MenuComponent {
   );
 
   readonly availableMenuProducts = computed(() => 
-    this.products().filter(p => !p.isCombo && p.available)
+    this.products().filter(p => p.available).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
   );
 
   readonly filteredProducts = computed(() => {
@@ -732,6 +780,42 @@ export class MenuComponent {
     this.formDesiredMargin.set(val);
   }
 
+  async onImageSelected(event: Event, target: 'product' | 'combo'): Promise<void> {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+
+    this.imageError.set('');
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      this.imageError.set('Escolha uma imagem JPG, PNG ou WebP.');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      this.imageError.set('A imagem deve ter no máximo 10 MB.');
+      return;
+    }
+
+    try {
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, 960 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Canvas indisponível');
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+      const image = canvas.toDataURL('image/jpeg', 0.82);
+      if (target === 'product') this.formState.image = image;
+      else this.comboState.image = image;
+    } catch {
+      this.imageError.set('Não foi possível carregar essa imagem. Tente outro arquivo.');
+    }
+  }
+
   toggleAllergen(allergen: string) {
     this.formState.allergens = this.formState.allergens.includes(allergen)
       ? this.formState.allergens.filter(item => item !== allergen)
@@ -742,6 +826,7 @@ export class MenuComponent {
   openCreateForm() {
     this.editProduct.set(undefined);
     this.deleteConfirm.set(false);
+    this.imageError.set('');
     this.formState = {
       name: '',
       internalName: '',
@@ -764,6 +849,7 @@ export class MenuComponent {
   openEditForm(product: Product) {
     this.editProduct.set(product);
     this.deleteConfirm.set(false);
+    this.imageError.set('');
     this.formState = {
       name: product.name,
       internalName: product.internalName || '',
@@ -868,6 +954,7 @@ export class MenuComponent {
   openCreateCombo() {
     this.editCombo.set(undefined);
     this.deleteConfirmCombo.set(false);
+    this.imageError.set('');
     this.comboState = {
       name: '',
       price: 0,
@@ -882,6 +969,7 @@ export class MenuComponent {
   openEditCombo(product: Product) {
     this.editCombo.set(product);
     this.deleteConfirmCombo.set(false);
+    this.imageError.set('');
     this.comboState = {
       name: product.name,
       price: product.price,
@@ -979,6 +1067,19 @@ export class MenuComponent {
   // Plate of the Day
   getProductImage(productId: string): string {
     return this.products().find(p => p.id === productId)?.image || '';
+  }
+
+  getProductName(productId: string): string {
+    return this.products().find(p => p.id === productId)?.name || '';
+  }
+
+  togglePlateOptions(day: number): void {
+    this.openPlateDayId.update(openDay => openDay === day ? null : day);
+  }
+
+  selectPlateOfDay(day: number, productId: string): void {
+    this.savePlateOfDay(day, productId);
+    this.openPlateDayId.set(null);
   }
 
   savePlateOfDay(day: number, productId: string): void {

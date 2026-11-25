@@ -5,11 +5,12 @@ import { CouponsService } from '../../customer/data-access/coupons.service';
 import { Coupon, CouponType } from '../../customer/data-access/customer.models';
 import { OrdersService } from '../../customer/data-access/orders.service';
 import { ToastService } from '../../../shared/data-access/toast.service';
+import { BrlInputDirective } from '../../../shared/ui/brl-input.directive';
 
 @Component({
   selector: 'app-coupons',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, BrlInputDirective],
   template: `
     <div class="p-6 lg:p-8 space-y-6 text-foreground font-sans bg-background">
       <!-- Header -->
@@ -200,10 +201,19 @@ import { ToastService } from '../../../shared/data-access/toast.service';
                 <span class="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground font-bold">
                   {{ formState.type === 'percentage' ? '%' : 'R$' }}
                 </span>
-                <input 
+                <input
+                  *ngIf="formState.type === 'percentage'"
                   type="number"
                   [(ngModel)]="formState.value"
-                  placeholder="0.00"
+                  placeholder="0"
+                  class="w-full pl-10 pr-4 py-3 rounded-xl border border-border bg-background text-foreground font-bold outline-none"
+                />
+                <input
+                  *ngIf="formState.type !== 'percentage'"
+                  brlInput
+                  type="text"
+                  inputmode="decimal"
+                  [(ngModel)]="formState.value"
                   class="w-full pl-10 pr-4 py-3 rounded-xl border border-border bg-background text-foreground font-bold outline-none"
                 />
               </div>
@@ -228,9 +238,11 @@ import { ToastService } from '../../../shared/data-access/toast.service';
               <div class="space-y-1">
                 <label class="text-[10px] font-bold text-muted-foreground block">Pedido Mínimo (R$)</label>
                 <input 
-                  type="number"
+                  brlInput
+                  type="text"
+                  inputmode="decimal"
                   [(ngModel)]="formState.minOrderValue"
-                  placeholder="Ex: 50.00"
+                  placeholder="0,00"
                   class="w-full px-4 py-3 rounded-xl border border-border bg-background text-foreground outline-none"
                 />
               </div>

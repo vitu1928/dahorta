@@ -47,9 +47,9 @@ set -a
 source "$ENV_FILE"
 set +a
 
-if [[ ! -x "$ANGULAR/node_modules/.bin/ng" ]]; then
+if [[ ! -x "$ANGULAR/node_modules/.bin/ng" ]] || ! (cd "$ANGULAR" && node -e "require('rollup')" >/dev/null 2>&1); then
   echo "Instalando dependências Angular..."
-  npm --prefix "$ANGULAR" install --legacy-peer-deps --no-package-lock
+  npm --prefix "$ANGULAR" install --legacy-peer-deps --no-package-lock --include=optional
 fi
 
 echo "Iniciando MySQL..."

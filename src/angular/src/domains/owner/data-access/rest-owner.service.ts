@@ -618,9 +618,19 @@ export class RestOwnerService extends OwnerService {
       return;
     }
     const apiDay = day === 0 ? 7 : day;
+    const previousProductId = this.plateOfDay()[day];
+    this.plateOfDay.update(config => ({ ...config, [day]: productId }));
     this.http.put<void>(`${this.apiUrl}/admin/prato-do-dia/${apiDay}`, { produtoId }).subscribe({
-      next: () => this.plateOfDay.update(config => ({ ...config, [day]: productId })),
-      error: err => console.error('Erro ao atualizar prato do dia pela API:', err)
+      error: err => {
+        this.plateOfDay.update(config => {
+          if (config[day] !== productId) return config;
+          const restored = { ...config };
+          if (previousProductId) restored[day] = previousProductId;
+          else delete restored[day];
+          return restored;
+        });
+        console.error('Erro ao atualizar prato do dia pela API:', err);
+      }
     });
   }
 

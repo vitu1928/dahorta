@@ -229,7 +229,15 @@ const ETA_VALUES: Record<OrderStatus, string> = {
                   class="mt-2 text-sm font-semibold underline"
                   style="color: var(--primary);"
                 >
-                  Tentar novamente
+                  Gerar novo código
+                </button>
+              } @else if (!order()!.deliveryCode && !deliveryCodeLoading()) {
+                <button
+                  (click)="solicitarCodigoEntrega()"
+                  class="mt-2 text-sm font-semibold underline"
+                  style="color: var(--primary);"
+                >
+                  Gerar código de confirmação
                 </button>
               }
             </div>
@@ -386,7 +394,6 @@ export class OrderTrackingComponent {
   copiedCode = signal(false);
   deliveryCodeLoading = signal(false);
   deliveryCodeError = signal('');
-  private deliveryCodeRequestStarted = false;
   reviewSubmitted = signal(false);
   
   motoboyLocation = signal<{ lat: number; lng: number; updatedAt: number } | null>(null);
@@ -431,22 +438,14 @@ export class OrderTrackingComponent {
         .pipe(takeUntilDestroyed())
         .subscribe(o => {
           this.order.set(o);
-          if (o && !o.deliveryCode && ['received', 'preparing', 'ready', 'delivering'].includes(o.status)
-              && !this.deliveryCodeRequestStarted) {
-            this.deliveryCodeRequestStarted = true;
-            void this.solicitarCodigoEntrega();
-          }
           
           if (o && o.status === 'delivering' && o.motoboyId) {
             if (!this.locationSub) {
               this.locationSub = this.ordersService.getMotoboyLocation(o.motoboyId, o.id)
                 .subscribe(loc => {
-                  this.motoboyLocation.set(loc);
-                  if (loc) {
+                    if (!loc) return;
+                    this.motoboyLocation.set(loc);
                     this.lastLocationUpdate.set(loc.updatedAt);
-                  } else {
-                    this.lastLocationUpdate.set(null);
-                  }
                 });
 
               // Start 1-second ticker to keep "há X seg" fresh
@@ -510,7 +509,6 @@ export class OrderTrackingComponent {
   async solicitarCodigoEntrega() {
     const pedido = this.order();
     if (!pedido || this.deliveryCodeLoading()) return;
-    this.deliveryCodeRequestStarted = true;
     this.deliveryCodeLoading.set(true);
     this.deliveryCodeError.set('');
     try {
@@ -535,7 +533,6 @@ export class OrderTrackingComponent {
   }
 
   tentarGerarCodigoEntrega() {
-    this.deliveryCodeRequestStarted = false;
     void this.solicitarCodigoEntrega();
   }
 

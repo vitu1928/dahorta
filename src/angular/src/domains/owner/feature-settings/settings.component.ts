@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { OwnerService } from '../data-access/owner.service';
 import { EmployeeService } from '../../employee/data-access/employee.service';
+import { BrlInputDirective } from '../../../shared/ui/brl-input.directive';
 
 const DAYS = ["Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado", "Domingo"];
 
@@ -15,7 +16,7 @@ interface Schedule {
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, BrlInputDirective],
   template: `
     <div class="p-6 lg:p-8 space-y-6 text-foreground font-sans">
       
@@ -163,7 +164,7 @@ interface Schedule {
         <div class="grid grid-cols-3 gap-4 text-xs font-semibold">
           <div class="space-y-1">
             <label class="text-muted-foreground">Taxa de Entrega (R$)</label>
-            <input type="number" step="0.01" [(ngModel)]="restaurantInfo.deliveryFee" class="w-full px-4 py-2.5 rounded-xl border border-border bg-muted text-foreground font-bold" />
+            <input brlInput type="text" inputmode="decimal" [(ngModel)]="restaurantInfo.deliveryFee" class="w-full px-4 py-2.5 rounded-xl border border-border bg-muted text-foreground font-bold" />
           </div>
           <div class="space-y-1">
             <label class="text-muted-foreground">Tempo Estimado (min)</label>
@@ -171,7 +172,7 @@ interface Schedule {
           </div>
           <div class="space-y-1">
             <label class="text-muted-foreground">Pedido Mínimo (R$)</label>
-            <input type="number" step="0.01" [(ngModel)]="restaurantInfo.minOrder" class="w-full px-4 py-2.5 rounded-xl border border-border bg-muted text-foreground font-bold" />
+            <input brlInput type="text" inputmode="decimal" [(ngModel)]="restaurantInfo.minOrder" class="w-full px-4 py-2.5 rounded-xl border border-border bg-muted text-foreground font-bold" />
           </div>
         </div>
       </div>

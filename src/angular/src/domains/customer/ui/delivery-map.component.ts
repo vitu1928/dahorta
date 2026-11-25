@@ -18,9 +18,9 @@ import { Address } from '../data-access/customer.models';
         style="border-bottom: 1px solid var(--border); background: var(--card);"
       >
         <div class="flex items-center gap-2">
-          <span class="h-2 w-2 rounded-full" [class.animate-pulse]="freshMotoboyLocation()" [style.background]="freshMotoboyLocation() ? '#22c55e' : '#9ca3af'"></span>
+          <span class="h-2 w-2 rounded-full" [class.animate-pulse]="visibleMotoboyLocation()" [style.background]="locationAge() < 30 ? '#22c55e' : locationAge() < 120 ? '#f59e0b' : '#9ca3af'"></span>
           <span class="text-[13px] font-semibold text-foreground">
-            {{ freshMotoboyLocation() ? 'Rastreamento ao Vivo' : 'Aguardando localização' }}
+            {{ locationStatusText() }}
           </span>
         </div>
         <div
@@ -33,7 +33,7 @@ import { Address } from '../data-access/customer.models';
             <circle cx="15" cy="5" r="1" />
             <path d="M12 17.5V14l-3-3 4-3 2 3h2" />
           </svg>
-          <span class="text-xs font-semibold text-primary">{{ freshMotoboyLocation() ? 'Tempo Real' : 'Sem sinal GPS' }}</span>
+          <span class="text-xs font-semibold" [style.color]="locationBadgeColor()">{{ locationStatusText() }}</span>
         </div>
       </header>
 
@@ -46,7 +46,7 @@ import { Address } from '../data-access/customer.models';
           Endereço não localizado; o mapa não exibirá um destino aproximado.
         </p>
         <p
-          *ngIf="freshMotoboyLocation() && customerLocationAvailable()"
+          *ngIf="visibleMotoboyLocation() && customerLocationAvailable()"
           class="absolute bottom-2 left-2 rounded bg-white/90 px-2 py-1 text-[10px] text-muted-foreground"
         >
           Linha direta entre as posições, não é uma rota pelas ruas.
@@ -138,14 +138,7 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
     return Math.floor((this._now() - ts) / 1000);
   });
 
-  readonly freshMotoboyLocation = computed(() => {
-    const location = this.motoboyLocation();
-    const updatedAt = this.lastLocationUpdate();
-    if (!location || updatedAt === null || this._now() - updatedAt > 120_000) {
-      return null;
-    }
-    return location;
-  });
+  readonly visibleMotoboyLocation = computed(() => this.motoboyLocation());
 
   readonly locationBadgeColor = computed(() => {
     const age = this.locationAge();
@@ -191,27 +184,42 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
 
   private async geocodeAddress(addr: Address) {
     const requestId = ++this.geocodeRequestId;
-    const query = `${addr.street}, ${addr.number}, ${addr.neighborhood}, ${addr.city}, Brasil`;
-    try {
-      const response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=1`);
-      if (!response.ok) throw new Error(`Geocoding request failed with status ${response.status}`);
-      const data = await response.json();
-      if (requestId !== this.geocodeRequestId) return;
-      if (data && data.length > 0) {
-        const lat = parseFloat(data[0].lat);
-        const lon = parseFloat(data[0].lon);
+    const street = [addr.street, addr.number].filter(Boolean).join(' ');
+    const queries = [
+      [street, addr.neighborhood, addr.city, addr.zipCode, 'Brasil'],
+      [addr.street, addr.neighborhood, addr.city, addr.zipCode, 'Brasil'],
+      [addr.zipCode, addr.city, 'Brasil']
+    ].map(parts => parts.filter(Boolean).join(', '));
+
+    for (const query of queries) {
+      try {
+        const params = new URLSearchParams({
+          format: 'jsonv2',
+          q: query,
+          countrycodes: 'br',
+          limit: '1'
+        });
+        const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`);
+        if (!response.ok) throw new Error(`Geocoding request failed with status ${response.status}`);
+        const data = await response.json() as { lat: string; lon: string }[];
+        if (requestId !== this.geocodeRequestId) return;
+        if (!data.length) continue;
+
+        const lat = Number(data[0].lat);
+        const lon = Number(data[0].lon);
         if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) {
-          throw new Error('Geocoding returned invalid coordinates.');
+          continue;
         }
-        const coords: L.LatLngExpression = [lat, lon];
-        this.setCustomerCoords(coords);
-      } else {
-        console.warn('Não foi possível localizar o endereço de entrega no mapa.');
-        this.setCustomerCoords(null);
+        this.setCustomerCoords([lat, lon]);
+        return;
+      } catch (error) {
+        if (requestId !== this.geocodeRequestId) return;
+        console.error('Geocoding error:', error);
       }
-    } catch (error) {
-      if (requestId !== this.geocodeRequestId) return;
-      console.error('Geocoding error:', error);
+    }
+
+    if (requestId === this.geocodeRequestId) {
+      console.warn('Não foi possível localizar o endereço de entrega no mapa.');
       this.setCustomerCoords(null);
     }
   }
@@ -219,7 +227,7 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
   constructor() {
     // Reactively update motoboy position when coordinates signal updates
     effect(() => {
-      const loc = this.freshMotoboyLocation();
+      const loc = this.visibleMotoboyLocation();
       this.updateMotoboyPosition(loc);
     });
 
@@ -263,8 +271,8 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
       touchZoom: true,
       scrollWheelZoom: false
     }).setView(
-      this.freshMotoboyLocation()
-        ? [this.freshMotoboyLocation()!.lat, this.freshMotoboyLocation()!.lng]
+      this.visibleMotoboyLocation()
+        ? [this.visibleMotoboyLocation()!.lat, this.visibleMotoboyLocation()!.lng]
         : [-23.5505, -46.6333],
       12
     );
@@ -285,15 +293,15 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
     }
 
     // Update motoboy location immediately if already available
-    if (this.freshMotoboyLocation()) {
-      this.updateMotoboyPosition(this.freshMotoboyLocation());
+    if (this.visibleMotoboyLocation()) {
+      this.updateMotoboyPosition(this.visibleMotoboyLocation());
     }
   }
 
   private updateRoute() {
     if (!this.map) return;
 
-    const loc = this.freshMotoboyLocation();
+    const loc = this.visibleMotoboyLocation();
     const destination = this.resolvedCustomerCoords();
     if (!loc || !destination) {
       this.routeLine?.remove();

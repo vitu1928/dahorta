@@ -4,6 +4,7 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
+import { BrlInputDirective } from '../../../shared/ui/brl-input.directive';
 
 interface FornecedorOption {
   id: number;
@@ -37,7 +38,7 @@ interface Despesa {
 @Component({
   selector: 'app-financeiro',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, BrlInputDirective],
   template: `
     <main class="p-6 lg:p-8 space-y-6 bg-background text-foreground">
       <header>
@@ -80,7 +81,7 @@ interface Despesa {
                     <input [name]="'quantidade' + index" type="number" min="0.001" step="0.001" [(ngModel)]="linha.quantidade" required class="mt-1 w-full rounded-lg border border-border bg-background p-2">
                   </label>
                   <label class="text-xs font-semibold">Preço unitário
-                    <input [name]="'preco' + index" type="number" min="0.01" step="0.01" [(ngModel)]="linha.precoUnitario" required class="mt-1 w-full rounded-lg border border-border bg-background p-2">
+                    <input [name]="'preco' + index" brlInput type="text" inputmode="decimal" [(ngModel)]="linha.precoUnitario" required class="mt-1 w-full rounded-lg border border-border bg-background p-2">
                   </label>
                 </div>
                 @if (compra.itens.length > 1) {
@@ -105,7 +106,7 @@ interface Despesa {
               <input name="categoria" required maxlength="80" [(ngModel)]="despesa.categoria" class="mt-1 w-full rounded-lg border border-border bg-background p-2">
             </label>
             <label class="text-xs font-semibold">Valor
-              <input name="valor" type="number" min="0.01" step="0.01" required [(ngModel)]="despesa.valor" class="mt-1 w-full rounded-lg border border-border bg-background p-2">
+              <input name="valor" brlInput type="text" inputmode="decimal" required [(ngModel)]="despesa.valor" class="mt-1 w-full rounded-lg border border-border bg-background p-2">
             </label>
           </div>
           <label class="block text-xs font-semibold">Descrição

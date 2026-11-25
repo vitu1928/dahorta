@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { OwnerService } from '../data-access/owner.service';
 import { Insumo, InsumoUnit, PriceRecord, Supplier } from '../data-access/owner.models';
+import { BrlInputDirective } from '../../../shared/ui/brl-input.directive';
 
 const UNITS: InsumoUnit[] = ["g", "kg", "ml", "l", "un", "fatia", "folha", "colher", "porção"];
 const CATEGORIES = ["Carnes", "Panificação", "Laticínios", "Hortifruti", "Congelados", "Molhos", "Bebidas", "Outros", "Não classificado"];
@@ -12,7 +13,7 @@ const supplierColors = ["#d4745f", "#3b82f6", "#22c55e", "#a855f7"];
 @Component({
   selector: 'app-insumos',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, BrlInputDirective],
   template: `
     <div class="flex flex-col lg:flex-row h-[calc(100vh-64px)] overflow-hidden text-foreground bg-background font-sans">
       
@@ -409,9 +410,9 @@ const supplierColors = ["#d4745f", "#3b82f6", "#22c55e", "#a855f7"];
               <div class="space-y-1">
                 <label class="text-muted-foreground">Preço por Unidade (R$)</label>
                 <input 
-                  type="number" 
-                  step="0.001" 
-                  min="0"
+                  brlInput
+                  type="text"
+                  inputmode="decimal"
                   [(ngModel)]="priceFormState.value" 
                   placeholder="0,00" 
                   class="w-full px-4 py-2.5 rounded-xl border border-border bg-white text-foreground outline-none font-extrabold text-sm" 

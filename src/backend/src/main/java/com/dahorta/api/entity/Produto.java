@@ -8,6 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.ElementCollection;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.Lob;
 import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
@@ -34,7 +35,7 @@ public class Produto {
     @Column(length = 1000)
     private String descricao;
 
-    @Column(length = 500)
+    @Lob
     private String imagem;
 
     @Column(name = "categoria", length = 80)
