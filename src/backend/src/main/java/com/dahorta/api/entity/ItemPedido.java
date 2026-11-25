@@ -1,6 +1,8 @@
 package com.dahorta.api.entity;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.CollectionTable;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
@@ -11,6 +13,8 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 
 @Entity
 @Table(name = "itens_pedido")
@@ -40,15 +44,22 @@ public class ItemPedido {
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal subtotal;
 
+    @ElementCollection
+    @CollectionTable(name = "item_pedido_selecoes_combo", joinColumns = @JoinColumn(name = "item_pedido_id"))
+    private List<SelecaoComboItemPedido> selecoesCombo = new ArrayList<>();
+
     protected ItemPedido() {
     }
 
-    public ItemPedido(Produto produto, int quantidade) {
+    public ItemPedido(Produto produto, int quantidade, List<SelecaoComboItemPedido> selecoesCombo) {
         this.produto = produto;
         this.nomeProdutoSnapshot = produto.getNome();
         this.precoUnitarioSnapshot = produto.getPreco();
         this.quantidade = quantidade;
         this.subtotal = produto.getPreco().multiply(BigDecimal.valueOf(quantidade));
+        if (selecoesCombo != null) {
+            this.selecoesCombo.addAll(selecoesCombo);
+        }
     }
 
     void associarPedido(Pedido pedido) {
@@ -73,5 +84,9 @@ public class ItemPedido {
 
     public BigDecimal getSubtotal() {
         return subtotal;
+    }
+
+    public List<SelecaoComboItemPedido> getSelecoesCombo() {
+        return List.copyOf(selecoesCombo);
     }
 }

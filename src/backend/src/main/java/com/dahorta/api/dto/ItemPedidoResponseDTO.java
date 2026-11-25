@@ -1,6 +1,7 @@
 package com.dahorta.api.dto;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 public record ItemPedidoResponseDTO(
         String nomeProduto,
@@ -8,6 +9,7 @@ public record ItemPedidoResponseDTO(
         int quantidade,
         BigDecimal subtotal,
         Long produtoId,
-        String imagem
+        String imagem,
+        List<SelecaoComboResponseDTO> selecoesCombo
 ) {
 }

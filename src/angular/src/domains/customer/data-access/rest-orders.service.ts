@@ -38,6 +38,7 @@ interface ProdutoCatalogoApi {
   id: number;
   nome: string;
   disponivel: boolean;
+  comboSlots?: { id: string; name: string; products: string[] }[];
 }
 
 @Injectable({ providedIn: 'root' })
@@ -111,14 +112,24 @@ export class RestOrdersService extends OrdersService {
       this.http.get<ProdutoCatalogoApi[]>(`${environment.apiUrl}/produtos`)
     );
     const items = cartItems.map(item => {
-      const normalizedName = this.normalizeProductName(item.name);
-      const matches = catalog.filter(product =>
-        this.normalizeProductName(product.nome) === normalizedName
-      );
-      if (matches.length !== 1 || !matches[0].disponivel) {
+      const productId = Number(item.productId);
+      const product = Number.isSafeInteger(productId) && productId > 0
+        ? catalog.find(candidate => candidate.id === productId)
+        : undefined;
+      if (!product?.disponivel) {
         throw new Error(`O produto "${item.name}" não está disponível na API. Atualize o cardápio e tente novamente.`);
       }
-      return { produtoId: matches[0].id, quantidade: item.quantity };
+      const selecoesCombo = (item.subItems ?? []).map(selection => {
+        const selectedProductId = Number(selection.productId);
+        if (!selection.slotId || !Number.isSafeInteger(selectedProductId) || selectedProductId <= 0) {
+          throw new Error(`As opções do combo "${item.name}" estão desatualizadas. Remova-o do carrinho e selecione novamente.`);
+        }
+        return { slotId: selection.slotId, produtoId: selectedProductId };
+      });
+      if (product.comboSlots?.length && selecoesCombo.length !== product.comboSlots.length) {
+        throw new Error(`As opções do combo "${item.name}" estão incompletas. Remova-o do carrinho e selecione novamente.`);
+      }
+      return { produtoId: product.id, quantidade: item.quantity, selecoesCombo };
     });
 
     const observacoes = [notes, addressNotes ? `Referência: ${addressNotes}` : undefined]
@@ -325,10 +336,6 @@ export class RestOrdersService extends OrdersService {
     return id;
   }
 
-  private normalizeProductName(name: string): string {
-    return name.normalize('NFD').replace(/\p{Diacritic}/gu, '').trim().toLocaleLowerCase('pt-BR');
-  }
-
   private toOrder(dto: PedidoResponseDTO): Order {
     const id = String(dto.id);
     const cachedDeliveryCode = this.orders().find(order => order.id === id)?.deliveryCode;
@@ -347,7 +354,13 @@ export class RestOrdersService extends OrdersService {
       name: item.nomeProduto,
       quantity: item.quantidade,
       price: item.precoUnitario,
-      image: item.imagem ?? ''
+      image: item.imagem ?? '',
+      subItems: (item.selecoesCombo ?? []).map(selection => ({
+        slotId: selection.slotId,
+        slotName: selection.slotNome,
+        productId: String(selection.produtoId),
+        name: selection.nomeProduto
+      }))
     }));
     const createdAt = new Date(dto.criadoEm);
     const updatedAt = new Date(dto.atualizadoEm);

@@ -352,14 +352,17 @@ const ETA_VALUES: Record<OrderStatus, string> = {
 
                     <button
                       (click)="submitReview()"
-                      [disabled]="!canSubmitReview()"
+                      [disabled]="!canSubmitReview() || reviewSubmitting()"
                       class="w-full py-3.5 rounded-xl flex items-center justify-center gap-2 border-none font-bold text-sm transition-all"
-                      [style.background]="canSubmitReview() ? 'var(--primary)' : 'var(--muted)'"
-                      [style.color]="canSubmitReview() ? 'white' : 'var(--muted-foreground)'"
-                      [style.cursor]="canSubmitReview() ? 'pointer' : 'not-allowed'"
+                      [style.background]="canSubmitReview() && !reviewSubmitting() ? 'var(--primary)' : 'var(--muted)'"
+                      [style.color]="canSubmitReview() && !reviewSubmitting() ? 'white' : 'var(--muted-foreground)'"
+                      [style.cursor]="canSubmitReview() && !reviewSubmitting() ? 'pointer' : 'not-allowed'"
                     >
-                      Enviar Avaliação
+                      {{ reviewSubmitting() ? 'Enviando...' : 'Enviar Avaliação' }}
                     </button>
+                    @if (reviewError()) {
+                      <p role="alert" class="text-sm text-destructive">{{ reviewError() }}</p>
+                    }
                   </div>
                 }
               </div>
@@ -395,6 +398,8 @@ export class OrderTrackingComponent {
   deliveryCodeLoading = signal(false);
   deliveryCodeError = signal('');
   reviewSubmitted = signal(false);
+  reviewSubmitting = signal(false);
+  reviewError = signal('');
   
   motoboyLocation = signal<{ lat: number; lng: number; updatedAt: number } | null>(null);
   lastLocationUpdate = signal<number | null>(null);
@@ -558,22 +563,30 @@ export class OrderTrackingComponent {
     }
   }
 
-  submitReview() {
-    if (!this.canSubmitReview()) return;
+  async submitReview(): Promise<void> {
+    if (!this.canSubmitReview() || this.reviewSubmitting()) return;
     const currentUser = this.authService.currentUser();
     const o = this.order();
     if (!o) return;
 
-    this.reviewsService.addReview({
-      orderId: o.id,
-      stars: this.stars(),
-      comment: this.comment().trim() || undefined,
-      createdAt: new Date(),
-      customerId: currentUser?.id || 'guest',
-      customerName: currentUser?.name || 'Cliente',
-    });
-
-    this.reviewSubmitted.set(true);
+    this.reviewSubmitting.set(true);
+    this.reviewError.set('');
+    try {
+      await this.reviewsService.addReview({
+        orderId: o.id,
+        stars: this.stars(),
+        comment: this.comment().trim() || undefined,
+        createdAt: new Date(),
+        customerId: currentUser?.id || 'guest',
+        customerName: currentUser?.name || 'Cliente',
+      });
+      this.reviewSubmitted.set(true);
+    } catch (error) {
+      console.error('Erro ao salvar avaliação:', error);
+      this.reviewError.set('Não foi possível salvar sua avaliação. Verifique a conexão e tente novamente.');
+    } finally {
+      this.reviewSubmitting.set(false);
+    }
   }
 
   formatCurrency(value: number): string {

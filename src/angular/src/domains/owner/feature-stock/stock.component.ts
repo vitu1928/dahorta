@@ -233,11 +233,11 @@ import { AuthService } from '../../auth/data-access/auth.service';
             >
               <div class="flex justify-between items-start gap-4 mb-2">
                 <div class="flex items-center gap-2">
-                  <span class="w-2 h-2 rounded-full" [style.background]="move.type === 'entry' ? 'var(--success)' : 'var(--destructive)'"></span>
+                  <span class="w-2 h-2 rounded-full" [style.background]="isPositiveMovement(move) ? 'var(--success)' : 'var(--destructive)'"></span>
                   <span class="font-bold text-foreground">{{ getMovementTypeLabel(move.type) }}</span>
                 </div>
-                <span class="text-sm font-extrabold" [style.color]="move.type === 'entry' ? 'var(--success)' : 'var(--destructive)'">
-                  {{ move.type === 'entry' ? '+' : '-' }}{{ move.quantity }} {{ formatUnit(selectedItem()!.unit) }}
+                <span class="text-sm font-extrabold" [style.color]="isPositiveMovement(move) ? 'var(--success)' : 'var(--destructive)'">
+                  {{ getMovementSign(move) }}{{ getMovementAmount(move) }} {{ formatUnit(selectedItem()!.unit) }}
                 </span>
               </div>
               <div class="text-[10px] text-muted-foreground space-y-1">
@@ -368,6 +368,19 @@ export class StockComponent {
       case 'adjustment': return 'Ajuste Manual';
       default: return type;
     }
+  }
+
+  isPositiveMovement(move: StockMovement): boolean {
+    return move.type === 'entry' || (move.type === 'adjustment' && move.quantity > 0);
+  }
+
+  getMovementSign(move: StockMovement): string {
+    if (move.type === 'adjustment') return move.quantity > 0 ? '+' : '';
+    return move.type === 'entry' ? '+' : '-';
+  }
+
+  getMovementAmount(move: StockMovement): number {
+    return move.type === 'adjustment' ? Math.abs(move.quantity) : move.quantity;
   }
 
   // CRUD Actions

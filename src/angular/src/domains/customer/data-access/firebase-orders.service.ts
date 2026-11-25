@@ -385,7 +385,7 @@ export class FirebaseOrdersService extends OrdersService {
       const unsub = onValue(pathRef, (snapshot) => {
         const val = snapshot.val();
         console.log(`[TELEMETRIA] Atualização de localização recebida para o motoboy ${motoboyId}:`, val);
-        if (val && val.lat && val.lng) {
+        if (val && Number.isFinite(val.lat) && Number.isFinite(val.lng)) {
           subscriber.next({ lat: val.lat, lng: val.lng, updatedAt: val.updatedAt || Date.now() });
         } else {
           subscriber.next(null);

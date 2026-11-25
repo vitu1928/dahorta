@@ -6,6 +6,8 @@ import com.dahorta.api.repository.InformacaoRestauranteRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+
 @Service
 public class RestauranteDetalhesService {
     private final InformacaoRestauranteRepository repository;
@@ -14,6 +16,20 @@ public class RestauranteDetalhesService {
     @Transactional(readOnly = true)
     public InformacaoRestauranteDTO buscar() {
         return repository.findById(1L).map(this::dto).orElse(null);
+    }
+
+    @Transactional(readOnly = true)
+    public BigDecimal taxaEntrega(BigDecimal fallback) {
+        return repository.findById(1L)
+                .map(info -> BigDecimal.valueOf(info.getTaxaEntrega()))
+                .orElse(fallback);
+    }
+
+    @Transactional(readOnly = true)
+    public BigDecimal pedidoMinimo() {
+        return repository.findById(1L)
+                .map(info -> BigDecimal.valueOf(info.getPedidoMinimo()))
+                .orElse(BigDecimal.ZERO);
     }
 
     @Transactional

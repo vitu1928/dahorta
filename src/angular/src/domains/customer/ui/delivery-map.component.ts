@@ -40,10 +40,17 @@ import { Address } from '../data-access/customer.models';
       <div class="relative bg-muted h-[300px]">
         <div #mapContainer class="w-full h-full"></div>
         <p
-          *ngIf="address() && !customerLocationAvailable()"
+          *ngIf="address() && !customerLocationAvailable() && !tilesUnavailable()"
           class="absolute left-3 right-3 top-3 rounded-lg bg-white/95 px-3 py-2 text-center text-xs text-muted-foreground shadow"
         >
           Endereço não localizado; o mapa não exibirá um destino aproximado.
+        </p>
+        <p
+          *ngIf="tilesUnavailable()"
+          class="absolute left-3 right-3 top-3 rounded-lg bg-white/95 px-3 py-2 text-center text-xs text-muted-foreground shadow"
+          role="status"
+        >
+          Não foi possível carregar os mapas. A rede pode estar bloqueando o serviço de mapas; tente novamente em outra rede.
         </p>
         <p
           *ngIf="visibleMotoboyLocation() && customerLocationAvailable()"
@@ -174,6 +181,7 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
   private routeLine?: L.Polyline;
   private readonly resolvedCustomerCoords = signal<L.LatLngExpression | null>(null);
   readonly customerLocationAvailable = computed(() => this.resolvedCustomerCoords() !== null);
+  readonly tilesUnavailable = signal(false);
   private geocodeRequestId = 0;
   private readonly customerIcon = L.divIcon({
     html: `<div style="background-color:#22c55e;color:white;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:16px;border:2px solid white;box-shadow:0 2px 5px rgba(0,0,0,0.3);">🏠</div>`,
@@ -278,10 +286,12 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
     );
 
     // Load OpenStreetMap tiles
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
-      attribution: '© OpenStreetMap'
-    }).addTo(this.map);
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'
+    });
+    tiles.on('tileerror', () => this.tilesUnavailable.set(true));
+    tiles.addTo(this.map);
 
     this.updateCustomerMarker(this.resolvedCustomerCoords());
     this.updateRoute();

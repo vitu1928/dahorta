@@ -1,6 +1,6 @@
 import { Injectable, effect } from '@angular/core';
 import { signal, computed } from '@angular/core';
-import { CartItem, Product } from './customer.models';
+import { CartItem, Product, SelecaoCombo } from './customer.models';
 
 @Injectable({ providedIn: 'root' })
 export class CartStateService {
@@ -36,12 +36,14 @@ export class CartStateService {
     this.items().reduce((acc, item) => acc + item.price * item.quantity, 0)
   );
 
-  addItem(product: Product, quantity: number = 1, subItems?: any[]) {
-    const existing = this.items().find(item => item.productId === product.id);
+  addItem(product: Product, quantity: number = 1, subItems?: SelecaoCombo[]) {
+    const key = this.getLineKey({ productId: product.id, subItems });
+    const existing = this.items().find(item => this.getLineKey(item) === key);
 
     if (existing) {
-      existing.quantity += quantity;
-      this.items.set([...this.items()]);
+      this.items.update(items => items.map(item =>
+        this.getLineKey(item) === key ? { ...item, quantity: item.quantity + quantity } : item
+      ));
     } else {
       const newItem: CartItem = {
         productId: product.id,
@@ -49,22 +51,27 @@ export class CartStateService {
         quantity,
         price: product.price,
         image: product.image,
-        subItems: subItems,
+        subItems: subItems?.map(selection => ({ ...selection })),
       };
       this.items.set([...this.items(), newItem]);
     }
   }
 
-  removeItem(productId: string) {
-    this.items.set(this.items().filter(item => item.productId !== productId));
+  getLineKey(item: Pick<CartItem, 'productId' | 'subItems'>): string {
+    const selections = [...(item.subItems ?? [])]
+      .map(selection => [selection.slotId, selection.productId])
+      .sort(([slotA], [slotB]) => slotA.localeCompare(slotB));
+    return JSON.stringify([item.productId, selections]);
   }
 
-  updateQuantity(productId: string, quantity: number) {
-    const item = this.items().find(item => item.productId === productId);
-    if (item) {
-      item.quantity = Math.max(1, quantity);
-      this.items.set([...this.items()]);
-    }
+  removeItem(lineKey: string) {
+    this.items.update(items => items.filter(item => this.getLineKey(item) !== lineKey));
+  }
+
+  updateQuantity(lineKey: string, quantity: number) {
+    this.items.update(items => items.map(item =>
+      this.getLineKey(item) === lineKey ? { ...item, quantity: Math.max(1, quantity) } : item
+    ));
   }
 
   clear() {

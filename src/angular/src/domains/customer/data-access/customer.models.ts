@@ -30,6 +30,21 @@ export interface ItemPedidoResponseDTO {
   subtotal: number;
   produtoId: number;
   imagem: string | null;
+  selecoesCombo: SelecaoComboResponseDTO[];
+}
+
+export interface SelecaoComboResponseDTO {
+  slotId: string;
+  slotNome: string;
+  produtoId: number;
+  nomeProduto: string;
+}
+
+export interface SelecaoCombo {
+  slotId: string;
+  slotName: string;
+  productId: string;
+  name: string;
 }
 
 export interface PedidoResponseDTO {
@@ -101,11 +116,7 @@ export interface CartItem {
   quantity: number;
   price: number;
   image: string;
-  subItems?: {
-    slotName: string;
-    productId: string;
-    name: string;
-  }[];
+  subItems?: SelecaoCombo[];
 }
 
 export interface Order {

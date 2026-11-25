@@ -5,6 +5,7 @@ import com.dahorta.api.dto.CupomResponseDTO;
 import com.dahorta.api.dto.ValidarCupomRequestDTO;
 import com.dahorta.api.dto.ValidarCupomResponseDTO;
 import com.dahorta.api.service.CupomService;
+import com.dahorta.api.service.RestauranteDetalhesService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -27,18 +28,21 @@ import java.util.List;
 public class CupomController {
 
     private final CupomService cupomService;
-    private final BigDecimal taxaEntrega;
+    private final RestauranteDetalhesService restauranteDetalhesService;
+    private final BigDecimal taxaEntregaPadrao;
 
     public CupomController(CupomService cupomService,
+                           RestauranteDetalhesService restauranteDetalhesService,
                            @Value("${dahorta.pedidos.taxa-entrega}") BigDecimal taxaEntrega) {
         this.cupomService = cupomService;
-        this.taxaEntrega = taxaEntrega;
+        this.restauranteDetalhesService = restauranteDetalhesService;
+        this.taxaEntregaPadrao = taxaEntrega;
     }
 
     @PostMapping("/validacao")
     @PreAuthorize("hasRole('CLIENTE')")
     public ValidarCupomResponseDTO validar(@Valid @RequestBody ValidarCupomRequestDTO request) {
-        return cupomService.validar(request, taxaEntrega);
+        return cupomService.validar(request, restauranteDetalhesService.taxaEntrega(taxaEntregaPadrao));
     }
 
     @GetMapping

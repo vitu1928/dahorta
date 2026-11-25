@@ -46,13 +46,19 @@ ng test
 
 ## Running end-to-end tests
 
-For end-to-end (e2e) testing, run:
+Install the Playwright browser once:
 
 ```bash
-ng e2e
+npx playwright install chromium
 ```
 
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
+Then run the combo flow:
+
+```bash
+npm run test:e2e
+```
+
+The test starts Angular on port `4300` and uses mocked API responses, so it does not need Docker, `.env.codespace`, or credentials. It verifies combo creation in the owner UI, keeps different selections on separate cart lines, and checks the order request. The backend persistence of selected options is covered by `BackendContextTest`.
 
 ## Additional Resources
 

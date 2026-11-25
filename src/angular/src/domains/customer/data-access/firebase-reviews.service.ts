@@ -35,22 +35,18 @@ export class FirebaseReviewsService extends ReviewsService {
   }
 
   override async addReview(review: Omit<Review, 'id'>): Promise<void> {
-    try {
-      const reviewsCol = collection(this.firestore, 'reviews');
-      const docRef = doc(reviewsCol);
-      const newReview: any = {
-        ...review,
-        createdAt: new Date()
-      };
-      Object.keys(newReview).forEach(key => {
-        if (newReview[key] === undefined) {
-          delete newReview[key];
-        }
-      });
-      await setDoc(docRef, newReview);
-    } catch (err) {
-      console.error('Erro ao adicionar avaliação no Firestore:', err);
-    }
+    const reviewsCol = collection(this.firestore, 'reviews');
+    const docRef = doc(reviewsCol);
+    const newReview: any = {
+      ...review,
+      createdAt: new Date()
+    };
+    Object.keys(newReview).forEach(key => {
+      if (newReview[key] === undefined) {
+        delete newReview[key];
+      }
+    });
+    await setDoc(docRef, newReview);
   }
 
   override getByOrder(orderId: string): Review | undefined {

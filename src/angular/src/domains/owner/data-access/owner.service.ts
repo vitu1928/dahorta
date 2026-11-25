@@ -39,7 +39,7 @@ export abstract class OwnerService {
 
   // Settings & Helpers
   abstract updatePlateOfDay(day: number, productId: string): void;
-  abstract updateRestaurantInfo(info: RestaurantInfo): void;
+  abstract updateRestaurantInfo(info: RestaurantInfo): Promise<void>;
   abstract getBestPrice(insumoId: string): { value: number; supplierId: string } | null;
   abstract calculateIngredientCost(ingredient: TechnicalSheetIngredient): { unitPrice: number; total: number; supplierId: string | null };
   abstract calculateSheetCost(sheet: TechnicalSheet): number;

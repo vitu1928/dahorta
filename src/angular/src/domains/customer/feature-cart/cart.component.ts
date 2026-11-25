@@ -6,6 +6,7 @@ import { CartStateService } from '../data-access/cart.state';
 import { CouponsService } from '../data-access/coupons.service';
 import { EmployeeService } from '../../employee/data-access/employee.service';
 import { AuthService } from '@domain/auth/data-access/auth.service';
+import { OwnerService } from '../../owner/data-access/owner.service';
 
 @Component({
   selector: 'app-cart',
@@ -74,8 +75,9 @@ import { AuthService } from '@domain/auth/data-access/auth.service';
         } @else {
           <!-- Cart Items -->
           <div class="space-y-3 mb-6">
-            @for (item of cartItems(); track item.productId) {
+            @for (item of cartItems(); track cartState.getLineKey(item)) {
               <div
+                data-testid="cart-line"
                 class="flex items-center gap-4 p-4 rounded-xl border"
                 style="background: var(--card); border-color: var(--border);"
               >
@@ -98,7 +100,7 @@ import { AuthService } from '@domain/auth/data-access/auth.service';
                   </h4>
                   @if (item.subItems && item.subItems.length > 0) {
                     <div class="mt-1 space-y-0.5">
-                      @for (si of item.subItems; track si.productId) {
+                      @for (si of item.subItems; track si.slotId) {
                         <p class="text-[10px] text-muted-foreground leading-tight">
                           <span class="font-bold uppercase text-[9px] text-primary/70">{{ si.slotName }}:</span> {{ si.name }}
                         </p>
@@ -116,7 +118,7 @@ import { AuthService } from '@domain/auth/data-access/auth.service';
                 <!-- Quantity Controls -->
                 <div class="flex items-center gap-2">
                   <button
-                    (click)="updateQuantity(item.productId, item.quantity - 1)"
+                    (click)="updateQuantity(cartState.getLineKey(item), item.quantity - 1)"
                     class="w-8 h-8 rounded-lg flex items-center justify-center transition-all cursor-pointer border bg-transparent"
                     [style.background]="item.quantity === 1 ? 'rgba(230,57,70,0.1)' : 'var(--muted)'"
                     [style.border-color]="item.quantity === 1 ? 'var(--destructive)' : 'var(--border)'"
@@ -137,7 +139,7 @@ import { AuthService } from '@domain/auth/data-access/auth.service';
                     {{ item.quantity }}
                   </span>
                   <button
-                    (click)="updateQuantity(item.productId, item.quantity + 1)"
+                    (click)="updateQuantity(cartState.getLineKey(item), item.quantity + 1)"
                     class="w-8 h-8 rounded-lg flex items-center justify-center transition-all cursor-pointer border"
                     style="background: var(--secondary); border-color: var(--primary); color: var(--primary);"
                   >
@@ -332,12 +334,18 @@ import { AuthService } from '@domain/auth/data-access/auth.service';
             </div>
           }
 
+          @if (belowMinimum()) {
+            <p class="mb-3 text-sm font-semibold text-destructive" role="alert">
+              Pedido mínimo de {{ formatCurrency(minimumOrder()) }}. Adicione mais {{ formatCurrency(minimumOrder() - cartTotal()) }} para continuar.
+            </p>
+          }
+
           <!-- Checkout CTA -->
           <button
             (click)="handleCheckout()"
-            [disabled]="!restaurantOpen()"
+            [disabled]="!restaurantOpen() || belowMinimum()"
             class="w-full py-4 rounded-xl flex items-center justify-between px-6 mb-3 border-none transition-all"
-            [style.background]="restaurantOpen() ? 'var(--primary)' : '#9ca3af'"
+            [style.background]="restaurantOpen() && !belowMinimum() ? 'var(--primary)' : '#9ca3af'"
             [style.color]="'white'"
             [style.cursor]="restaurantOpen() ? 'pointer' : 'not-allowed'"
             [style.box-shadow]="restaurantOpen() ? 'var(--shadow-hover)' : 'none'"
@@ -372,6 +380,7 @@ export class CartComponent {
   couponsService = inject(CouponsService);
   employeeService = inject(EmployeeService);
   authService = inject(AuthService);
+  ownerService = inject(OwnerService);
   router = inject(Router);
 
   cartItems = this.cartState.items;
@@ -384,6 +393,8 @@ export class CartComponent {
   coupons = this.couponsService.coupons;
   activeCoupon = this.couponsService.activeCoupon;
   discountAmount = this.couponsService.discountAmount;
+  minimumOrder = computed(() => this.ownerService.restaurantInfo()?.minOrder ?? 0);
+  belowMinimum = computed(() => this.minimumOrder() > 0 && this.cartTotal() < this.minimumOrder());
 
   couponInput = signal('');
   couponError = signal('');
@@ -393,7 +404,7 @@ export class CartComponent {
   });
 
   deliveryFee = computed(() => {
-    return 6.00;
+    return this.ownerService.restaurantInfo()?.deliveryFee ?? 6.00;
   });
 
   isFreeShipping = computed(() => {
@@ -455,11 +466,11 @@ export class CartComponent {
     }
   }
 
-  updateQuantity(productId: string, quantity: number) {
+  updateQuantity(lineKey: string, quantity: number) {
     if (quantity <= 0) {
-      this.cartState.removeItem(productId);
+      this.cartState.removeItem(lineKey);
     } else {
-      this.cartState.updateQuantity(productId, quantity);
+      this.cartState.updateQuantity(lineKey, quantity);
     }
   }
 }

@@ -4,6 +4,7 @@ import com.dahorta.api.dto.AtualizarStatusPedidoRequestDTO;
 import com.dahorta.api.dto.CriarPedidoRequestDTO;
 import com.dahorta.api.dto.EnderecoEntregaRequestDTO;
 import com.dahorta.api.dto.ItemPedidoRequestDTO;
+import com.dahorta.api.dto.SelecaoComboRequestDTO;
 import com.dahorta.api.entity.MetodoPagamento;
 import com.dahorta.api.entity.ConfiguracaoRestaurante;
 import com.dahorta.api.entity.IngredienteProduto;
@@ -20,6 +21,7 @@ import com.dahorta.api.repository.ConfiguracaoRestauranteRepository;
 import com.dahorta.api.repository.InsumoEstoqueRepository;
 import com.dahorta.api.repository.MovimentacaoEstoqueRepository;
 import com.dahorta.api.repository.UsuarioRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -47,6 +49,7 @@ class PedidoServiceTest {
     private ProdutoRepository produtoRepository;
     private UsuarioRepository usuarioRepository;
     private ConfiguracaoRestauranteRepository configuracaoRepository;
+    private RestauranteDetalhesService restauranteDetalhesService;
     private InsumoEstoqueRepository insumoRepository;
     private ConfiguracaoRestaurante configuracao;
     private PedidoService pedidoService;
@@ -59,6 +62,10 @@ class PedidoServiceTest {
         usuarioRepository = mock(UsuarioRepository.class);
         insumoRepository = mock(InsumoEstoqueRepository.class);
         configuracaoRepository = mock(ConfiguracaoRestauranteRepository.class);
+        restauranteDetalhesService = mock(RestauranteDetalhesService.class);
+        when(restauranteDetalhesService.taxaEntrega(new BigDecimal("15.00")))
+                .thenReturn(new BigDecimal("15.00"));
+        when(restauranteDetalhesService.pedidoMinimo()).thenReturn(BigDecimal.ZERO);
         configuracao = mock(ConfiguracaoRestaurante.class);
         when(configuracao.isAberto()).thenReturn(true);
         when(configuracaoRepository.findForReadById(1L)).thenReturn(Optional.of(configuracao));
@@ -72,6 +79,8 @@ class PedidoServiceTest {
                 configuracaoRepository,
                 mock(CupomService.class),
                 mock(PedidoEventPublisher.class),
+                restauranteDetalhesService,
+                new ObjectMapper(),
                 new BigDecimal("15.00"));
         authentication = mock(Authentication.class);
         when(authentication.getName()).thenReturn("cliente@dahorta.test");
@@ -100,6 +109,89 @@ class PedidoServiceTest {
         assertEquals(new BigDecimal("80.00"), response.total());
         assertNotNull(response.codigoEntrega());
         assertEquals(6, response.codigoEntrega().length());
+    }
+
+    @Test
+    void criarPersisteEDevolveSelecoesDoCombo() {
+        Usuario cliente = new Usuario("Cliente", "cliente@dahorta.test", "hash", PerfilUsuario.CLIENTE);
+        Produto combo = mock(Produto.class);
+        when(combo.isDisponivel()).thenReturn(true);
+        when(combo.getNome()).thenReturn("Combo");
+        when(combo.getPreco()).thenReturn(new BigDecimal("45.00"));
+        when(combo.getId()).thenReturn(10L);
+        when(combo.getComboSlotsJson()).thenReturn(
+                "[{\"id\":\"slot-refeicao\",\"name\":\"Refeição\",\"products\":[\"11\",\"12\"]}]");
+        when(combo.getIngredientes()).thenReturn(List.of());
+
+        Produto refeicao = mock(Produto.class);
+        when(refeicao.isDisponivel()).thenReturn(true);
+        when(refeicao.getNome()).thenReturn("Bowl de Grão");
+        when(refeicao.getPreco()).thenReturn(new BigDecimal("20.00"));
+        when(refeicao.getId()).thenReturn(11L);
+        when(refeicao.getIngredientes()).thenReturn(List.of());
+
+        when(usuarioRepository.findByEmailIgnoreCase("cliente@dahorta.test")).thenReturn(Optional.of(cliente));
+        when(produtoRepository.findById(10L)).thenReturn(Optional.of(combo));
+        when(produtoRepository.findById(11L)).thenReturn(Optional.of(refeicao));
+        when(pedidoRepository.save(any(Pedido.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        CriarPedidoRequestDTO request = new CriarPedidoRequestDTO(
+                List.of(new ItemPedidoRequestDTO(10L, 1,
+                        List.of(new SelecaoComboRequestDTO("slot-refeicao", 11L)))),
+                MetodoPagamento.PIX,
+                new EnderecoEntregaRequestDTO("Casa", "Rua", "10", null, "Centro", "Cidade", "01000-000"),
+                null,
+                null);
+
+        var response = pedidoService.criar(request, authentication);
+
+        assertEquals(1, response.itens().get(0).selecoesCombo().size());
+        assertEquals("slot-refeicao", response.itens().get(0).selecoesCombo().get(0).slotId());
+        assertEquals("Refeição", response.itens().get(0).selecoesCombo().get(0).slotNome());
+        assertEquals(11L, response.itens().get(0).selecoesCombo().get(0).produtoId());
+        assertEquals("Bowl de Grão", response.itens().get(0).selecoesCombo().get(0).nomeProduto());
+    }
+
+    @Test
+    void rejeitaPedidoAbaixoDoMinimoPersistido() {
+        when(restauranteDetalhesService.pedidoMinimo()).thenReturn(new BigDecimal("40.00"));
+        Usuario cliente = new Usuario("Cliente", "cliente@dahorta.test", "hash", PerfilUsuario.CLIENTE);
+        Produto produto = new Produto("Bowl", new BigDecimal("32.50"), true);
+        when(usuarioRepository.findByEmailIgnoreCase("cliente@dahorta.test")).thenReturn(Optional.of(cliente));
+        when(produtoRepository.findById(10L)).thenReturn(Optional.of(produto));
+        CriarPedidoRequestDTO request = new CriarPedidoRequestDTO(
+                List.of(new ItemPedidoRequestDTO(10L, 1)),
+                MetodoPagamento.PIX,
+                new EnderecoEntregaRequestDTO("Casa", "Rua", "10", null, "Centro", "Cidade", "01000-000"),
+                null,
+                null);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class, () -> pedidoService.criar(request, authentication));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        verify(pedidoRepository, never()).save(any());
+    }
+
+    @Test
+    void usaTaxaDeEntregaPersistidaEmVezDoFallback() {
+        when(restauranteDetalhesService.taxaEntrega(new BigDecimal("15.00")))
+                .thenReturn(new BigDecimal("4.50"));
+        Usuario cliente = new Usuario("Cliente", "cliente@dahorta.test", "hash", PerfilUsuario.CLIENTE);
+        Produto produto = new Produto("Bowl", new BigDecimal("32.50"), true);
+        when(usuarioRepository.findByEmailIgnoreCase("cliente@dahorta.test")).thenReturn(Optional.of(cliente));
+        when(produtoRepository.findById(10L)).thenReturn(Optional.of(produto));
+        when(pedidoRepository.save(any(Pedido.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        CriarPedidoRequestDTO request = new CriarPedidoRequestDTO(
+                List.of(new ItemPedidoRequestDTO(10L, 1)),
+                MetodoPagamento.PIX,
+                new EnderecoEntregaRequestDTO("Casa", "Rua", "10", null, "Centro", "Cidade", "01000-000"),
+                null,
+                null);
+
+        var response = pedidoService.criar(request, authentication);
+
+        assertEquals(new BigDecimal("4.50"), response.taxaEntrega());
+        assertEquals(new BigDecimal("37.00"), response.total());
     }
 
     @Test

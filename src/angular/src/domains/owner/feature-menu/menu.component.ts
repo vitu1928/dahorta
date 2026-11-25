@@ -552,11 +552,11 @@ const DAYS_OF_WEEK = [
             <div class="space-y-4">
               <div class="space-y-1">
                 <label class="text-xs font-bold text-muted-foreground">Nome do Combo</label>
-                <input [(ngModel)]="comboState.name" class="w-full px-4 py-2.5 rounded-xl border border-border bg-white text-foreground outline-none focus:border-primary text-sm" />
+                <input aria-label="Nome do Combo" [(ngModel)]="comboState.name" class="w-full px-4 py-2.5 rounded-xl border border-border bg-white text-foreground outline-none focus:border-primary text-sm" />
               </div>
               <div class="space-y-1">
                 <label class="text-xs font-bold text-muted-foreground">Preço Especial (R$)</label>
-                <input brlInput type="text" inputmode="decimal" [(ngModel)]="comboState.price" class="w-full px-4 py-2.5 rounded-xl border border-border bg-white text-foreground outline-none focus:border-primary text-sm font-bold" />
+                <input aria-label="Preço Especial do Combo" brlInput type="text" inputmode="decimal" [(ngModel)]="comboState.price" class="w-full px-4 py-2.5 rounded-xl border border-border bg-white text-foreground outline-none focus:border-primary text-sm font-bold" />
               </div>
               <div class="space-y-1">
                 <label class="text-xs font-bold text-muted-foreground">URL Imagem</label>
@@ -589,7 +589,7 @@ const DAYS_OF_WEEK = [
             </div>
 
             <div class="space-y-6">
-              <div *ngFor="let slot of comboSlots" class="bg-card border border-border rounded-2xl p-5 space-y-4">
+              <div *ngFor="let slot of comboSlots" data-testid="combo-slot-editor" class="bg-card border border-border rounded-2xl p-5 space-y-4">
                 <div class="flex justify-between items-center border-b border-border pb-3">
                   <input 
                     [(ngModel)]="slot.name" 
@@ -606,6 +606,8 @@ const DAYS_OF_WEEK = [
                   <button
                     *ngFor="let p of availableMenuProducts()"
                     (click)="toggleProductInSlot(slot.id, p.id)"
+                    data-testid="combo-product-option"
+                    [attr.data-product-id]="p.id"
                     class="p-2.5 rounded-xl border text-left flex items-center gap-3 transition-all cursor-pointer"
                     [style.borderColor]="slot.products.includes(p.id) ? 'var(--primary)' : 'var(--border)'"
                     [style.background]="slot.products.includes(p.id) ? 'rgba(76,124,89,0.1)' : 'var(--muted)'"
@@ -988,7 +990,7 @@ export class MenuComponent {
 
   addComboSlot() {
     this.comboSlots.push({
-      id: `slot_${Date.now()}`,
+      id: crypto.randomUUID(),
       name: 'Novo Slot',
       products: []
     });

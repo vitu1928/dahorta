@@ -6,7 +6,7 @@ import { ProductsService } from '../data-access/products.service';
 import { CartStateService } from '../data-access/cart.state';
 import { ToastService } from '../../../shared/data-access/toast.service';
 import { ProductCardComponent } from '../ui/product-card.component';
-import { Product } from '../data-access/customer.models';
+import { Product, SelecaoCombo } from '../data-access/customer.models';
 import { ProductModalComponent } from './product-modal.component';
 import { CouponsService } from '../data-access/coupons.service';
 import { AuthService } from '../../auth/data-access/auth.service';
@@ -109,7 +109,7 @@ import { AuthService } from '../../auth/data-access/auth.service';
                   <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between mt-auto gap-5">
                     <span style="font-size: 24px; font-weight: 900; color: #E9C46A">R$ {{ todaySpecial()!.price.toFixed(2) }}</span>
                     <button 
-                      (click)="$event.stopPropagation(); addToCart({ product: todaySpecial()!, quantity: 1 })" 
+                      (click)="$event.stopPropagation(); addFeaturedToCart()"
                       class="w-full sm:w-auto text-white px-6 py-3 sm:px-8 sm:py-4 rounded-2xl font-black text-sm transition-all flex items-center justify-center gap-2 border-none cursor-pointer shadow-lg hover:brightness-110"
                       style="background-color: #4C7C59; box-shadow: 0 10px 15px -3px rgba(76, 124, 89, 0.3);"
                     >
@@ -231,7 +231,9 @@ export class MenuComponent {
   cartTotal = this.cartState.total;
 
   getCartQuantity(productId: string): number {
-    return this.cartState.items().find(i => i.productId === productId)?.quantity ?? 0;
+    return this.cartState.items()
+      .filter(item => item.productId === productId)
+      .reduce((total, item) => total + item.quantity, 0);
   }
 
   todaySpecial = computed(() => {
@@ -276,10 +278,20 @@ export class MenuComponent {
     this.selectedProduct.set(null);
   }
 
-  addToCart(data: { product: Product; quantity: number; subItems?: any[] }) {
+  addToCart(data: { product: Product; quantity: number; subItems?: SelecaoCombo[] }) {
     this.cartState.addItem(data.product, data.quantity, data.subItems);
     this.toastService.success(`${data.product.name} adicionado ao carrinho!`);
     this.closeModal();
+  }
+
+  addFeaturedToCart() {
+    const product = this.todaySpecial();
+    if (!product) return;
+    if (product.isCombo) {
+      this.openModal(product);
+      return;
+    }
+    this.addToCart({ product, quantity: 1 });
   }
 }
 

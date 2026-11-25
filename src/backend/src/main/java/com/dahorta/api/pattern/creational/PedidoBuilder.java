@@ -5,6 +5,7 @@ import com.dahorta.api.entity.ItemPedido;
 import com.dahorta.api.entity.MetodoPagamento;
 import com.dahorta.api.entity.Pedido;
 import com.dahorta.api.entity.Produto;
+import com.dahorta.api.entity.SelecaoComboItemPedido;
 import com.dahorta.api.entity.Usuario;
 
 import java.math.BigDecimal;
@@ -51,6 +52,11 @@ public final class PedidoBuilder {
     }
 
     public PedidoBuilder adicionarItem(Produto produto, int quantidade) {
+        return adicionarItem(produto, quantidade, List.of());
+    }
+
+    public PedidoBuilder adicionarItem(Produto produto, int quantidade,
+                                       List<SelecaoComboItemPedido> selecoesCombo) {
         Objects.requireNonNull(produto, "Produto é obrigatório.");
         if (quantidade <= 0) {
             throw new IllegalArgumentException("Quantidade do item deve ser maior que zero.");
@@ -58,7 +64,7 @@ public final class PedidoBuilder {
         if (!produto.isDisponivel()) {
             throw new IllegalArgumentException("Produto indisponível: " + produto.getNome());
         }
-        itens.add(new ItemPedido(produto, quantidade));
+        itens.add(new ItemPedido(produto, quantidade, selecoesCombo));
         return this;
     }
 

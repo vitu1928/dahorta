@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, signal, inject, computed, effect } from '@angular/core';
-import { EMPTY, Observable, Subscription, catchError, forkJoin, of, switchMap, tap, timer } from 'rxjs';
+import { EMPTY, Observable, Subscription, catchError, firstValueFrom, forkJoin, of, switchMap, tap, timer } from 'rxjs';
 import { OwnerService } from './owner.service';
 import { Supplier, Insumo, PriceRecord, TechnicalSheet, StockMovement, TechnicalSheetIngredient, RestaurantInfo } from './owner.models';
 import { AuthService } from '../../auth/data-access/auth.service';
@@ -634,14 +634,12 @@ export class RestOwnerService extends OwnerService {
     });
   }
 
-  override updateRestaurantInfo(info: RestaurantInfo): void {
-    this.http.patch<RestaurantInfo>(`${this.apiUrl}/admin/restaurante/detalhes`, info).subscribe({
-      next: saved => {
-        this.restaurantInfo.set(saved);
-        this.pricePeriodDays.set(saved.priceValidityDays);
-      },
-      error: err => console.error('Erro ao atualizar informações pela API:', err)
-    });
+  override async updateRestaurantInfo(info: RestaurantInfo): Promise<void> {
+    const saved = await firstValueFrom(
+      this.http.patch<RestaurantInfo>(`${this.apiUrl}/admin/restaurante/detalhes`, info)
+    );
+    this.restaurantInfo.set(saved);
+    this.pricePeriodDays.set(saved.priceValidityDays);
   }
 
   override getBestPrice(insumoId: string): { value: number; supplierId: string } | null {

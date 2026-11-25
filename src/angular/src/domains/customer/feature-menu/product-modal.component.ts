@@ -1,6 +1,6 @@
 import { Component, input, output, signal, inject, effect, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Product } from '../data-access/customer.models';
+import { Product, SelecaoCombo } from '../data-access/customer.models';
 import { ProductsService } from '../data-access/products.service';
 import { AllergenIconComponent } from '../ui/allergen-icon.component';
 
@@ -105,6 +105,9 @@ import { AllergenIconComponent } from '../ui/allergen-icon.component';
                       @for (p of activeSlotProducts(); track p.id) {
                         <div
                           class="p-1.5 rounded-xl border-2 transition-all cursor-pointer bg-white flex flex-col items-center"
+                          data-testid="combo-option"
+                          [attr.data-slot-id]="slot.id"
+                          [attr.data-product-id]="p.id"
                           [class.border-primary]="selections()[slot.id] === p.id"
                           [class.border-transparent]="selections()[slot.id] !== p.id"
                           (click)="selectProduct(slot.id, p.id)"
@@ -152,7 +155,7 @@ import { AllergenIconComponent } from '../ui/allergen-icon.component';
 export class ProductModalComponent {
   product = input.required<Product>();
   close = output<void>();
-  add = output<{ product: Product; quantity: number; subItems?: any[] }>();
+  add = output<{ product: Product; quantity: number; subItems?: SelecaoCombo[] }>();
 
   private productsService = inject(ProductsService);
 
@@ -238,6 +241,7 @@ export class ProductModalComponent {
       const selectedId = this.selections()[slot.id];
       const p = this.productsService.getById(selectedId);
       return {
+        slotId: slot.id,
         slotName: slot.name,
         productId: selectedId,
         name: p?.name || "Item selecionado"

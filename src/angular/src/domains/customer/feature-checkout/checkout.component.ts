@@ -260,12 +260,19 @@ const PAYMENT_OPTIONS: PaymentOption[] = [
 
             <button
               (click)="goToConfirm()"
+              [disabled]="belowMinimum()"
               class="w-full py-4 rounded-2xl flex items-center justify-between px-5 font-bold mt-5 border-none cursor-pointer"
-              style="background: var(--primary); color: white; font-size: 15px;"
+              [style.background]="belowMinimum() ? '#9ca3af' : 'var(--primary)'"
+              style="color: white; font-size: 15px;"
             >
               Revisar Pedido
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right"><path d="m9 18 6-6-6-6"/></svg>
             </button>
+            @if (belowMinimum()) {
+              <p class="mt-3 text-sm font-semibold text-destructive" role="alert">
+                Pedido mínimo de {{ formatCurrency(minimumOrder()) }}. Adicione mais {{ formatCurrency(minimumOrder() - cartTotal()) }}.
+              </p>
+            }
           </div>
         }
 
@@ -279,7 +286,7 @@ const PAYMENT_OPTIONS: PaymentOption[] = [
             <!-- Items -->
             <div class="rounded-2xl p-4 mb-4 border bg-white" style="border-color: var(--border);">
               <h4 class="section-title">Itens</h4>
-              @for (item of cartItems(); track item.productId) {
+              @for (item of cartItems(); track cartState.getLineKey(item)) {
                 <div class="flex flex-col py-2 border-b last:border-none" style="border-color: var(--border);">
                   <div class="flex items-center justify-between">
                     <div class="flex items-center gap-2">
@@ -292,7 +299,7 @@ const PAYMENT_OPTIONS: PaymentOption[] = [
                   </div>
                   @if (item.subItems && item.subItems.length > 0) {
                     <div class="ml-6 space-y-0.5 mt-1">
-                      @for (si of item.subItems; track si.productId) {
+                      @for (si of item.subItems; track si.slotId) {
                         <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground opacity-75">
                           <span class="font-bold uppercase text-[9px] text-primary/70">{{ si.slotName }}:</span> {{ si.name }}
                         </div>
@@ -487,6 +494,9 @@ export class CheckoutComponent {
     return info?.deliveryFee ?? 6.00;
   });
 
+  minimumOrder = computed(() => this.ownerService.restaurantInfo()?.minOrder ?? 0);
+  belowMinimum = computed(() => this.minimumOrder() > 0 && this.cartTotal() < this.minimumOrder());
+
   deliveryTime = computed(() => {
     const info = this.ownerService.restaurantInfo();
     return info?.deliveryTime ?? '35-50';
@@ -598,6 +608,11 @@ export class CheckoutComponent {
   }
 
   goToConfirm() {
+    if (this.belowMinimum()) {
+      this.error.set(`O pedido mínimo é ${this.formatCurrency(this.minimumOrder())}.`);
+      return;
+    }
+    this.error.set('');
     this.step.set('confirm');
   }
 
@@ -607,6 +622,11 @@ export class CheckoutComponent {
 
   async handlePlaceOrder() {
     this.error.set('');
+    if (this.belowMinimum()) {
+      this.error.set(`O pedido mínimo é ${this.formatCurrency(this.minimumOrder())}.`);
+      this.step.set('address');
+      return;
+    }
     if (!this.address.street || !this.address.number || !this.address.neighborhood || !this.address.city) {
       this.error.set('Preencha o endereço completo.');
       this.step.set('address');

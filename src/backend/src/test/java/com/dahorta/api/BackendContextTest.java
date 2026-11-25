@@ -70,6 +70,121 @@ class BackendContextTest {
     }
 
     @Test
+    void persisteEscolhasDoComboNoPedido() throws Exception {
+        String adminToken = login("admin@dahorta.test", "SenhaAdmin123");
+        String suffix = java.util.UUID.randomUUID().toString();
+        String optionJson = mockMvc.perform(post("/api/v1/admin/produtos")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "nome": "Opção %s",
+                                  "descricao": "Opção de combo",
+                                  "imagem": "",
+                                  "categoria": "e2e",
+                                  "preco": 10,
+                                  "disponivel": true,
+                                  "ingredientes": [],
+                                  "comboSlots": [],
+                                  "tempoPreparo": 5,
+                                  "alergicos": []
+                                }
+                                """.formatted(suffix)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long optionId = objectMapper.readTree(optionJson).get("id").asLong();
+
+        String comboJson = mockMvc.perform(post("/api/v1/admin/produtos")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "nome": "Combo %s",
+                                  "descricao": "Combo de teste",
+                                  "imagem": "",
+                                  "categoria": "combos",
+                                  "preco": 100,
+                                  "disponivel": true,
+                                  "ingredientes": [],
+                                  "comboSlots": [
+                                    {
+                                      "id": "slot-refeicao",
+                                      "name": "Refeição",
+                                      "type": "selectable",
+                                      "products": ["%d"]
+                                    }
+                                  ],
+                                  "tempoPreparo": 5,
+                                  "alergicos": []
+                                }
+                                """.formatted(suffix, optionId)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long comboId = objectMapper.readTree(comboJson).get("id").asLong();
+
+        String customerToken = registrarCliente("combo-" + suffix + "@dahorta.test");
+        mockMvc.perform(post("/api/v1/pedidos")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "itens": [{
+                                    "produtoId": %d,
+                                    "quantidade": 1,
+                                    "selecoesCombo": [null]
+                                  }],
+                                  "metodoPagamento": "pix",
+                                  "enderecoEntrega": {
+                                    "rua": "Rua de Teste",
+                                    "numero": "10",
+                                    "bairro": "Centro",
+                                    "cidade": "Campinas",
+                                    "cep": "13000-000"
+                                  }
+                                }
+                                """.formatted(comboId)))
+                .andExpect(status().isBadRequest());
+
+        String orderJson = mockMvc.perform(post("/api/v1/pedidos")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "itens": [{
+                                    "produtoId": %d,
+                                    "quantidade": 1,
+                                    "selecoesCombo": [{
+                                      "slotId": "slot-refeicao",
+                                      "produtoId": %d
+                                    }]
+                                  }],
+                                  "metodoPagamento": "pix",
+                                  "enderecoEntrega": {
+                                    "rua": "Rua de Teste",
+                                    "numero": "10",
+                                    "bairro": "Centro",
+                                    "cidade": "Campinas",
+                                    "cep": "13000-000"
+                                  }
+                                }
+                                """.formatted(comboId, optionId)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.itens[0].selecoesCombo[0].slotId").value("slot-refeicao"))
+                .andExpect(jsonPath("$.itens[0].selecoesCombo[0].slotNome").value("Refeição"))
+                .andExpect(jsonPath("$.itens[0].selecoesCombo[0].produtoId").value(optionId))
+                .andExpect(jsonPath("$.itens[0].selecoesCombo[0].nomeProduto").value("Opção " + suffix))
+                .andReturn().getResponse().getContentAsString();
+        long orderId = objectMapper.readTree(orderJson).get("id").asLong();
+
+        mockMvc.perform(get("/api/v1/pedidos/{id}", orderId)
+                        .header("Authorization", "Bearer " + customerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.itens[0].selecoesCombo[0].slotId").value("slot-refeicao"))
+                .andExpect(jsonPath("$.itens[0].selecoesCombo[0].produtoId").value(optionId))
+                .andExpect(jsonPath("$.itens[0].selecoesCombo[0].nomeProduto").value("Opção " + suffix));
+    }
+
+    @Test
     void registraClienteEmiteJwtEProtegePerfil() throws Exception {
         String email = "cliente-" + java.util.UUID.randomUUID() + "@dahorta.test";
         String resposta = mockMvc.perform(post("/api/v1/auth/register")
@@ -487,7 +602,8 @@ class BackendContextTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.subtotal").value(65.0))
                 .andExpect(jsonPath("$.desconto").value(5.0))
-                .andExpect(jsonPath("$.total").value(75.0))
+                .andExpect(jsonPath("$.taxaEntrega").value(6.0))
+                .andExpect(jsonPath("$.total").value(66.0))
                 .andReturn().getResponse().getContentAsString();
         long pedidoId = objectMapper.readTree(pedidoJson).get("id").asLong();
 

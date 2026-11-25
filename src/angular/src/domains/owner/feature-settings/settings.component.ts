@@ -30,14 +30,18 @@ interface Schedule {
         
         <button 
           (click)="handleSave()"
+          [disabled]="saving()"
           class="flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs text-white border-none cursor-pointer transition-all"
-          [style.background]="saved() ? '#4CAF50' : 'var(--primary)'"
+          [style.background]="saved() ? '#4CAF50' : saving() ? '#9ca3af' : 'var(--primary)'"
         >
           <svg *ngIf="!saved()" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
           <svg *ngIf="saved()" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-          {{ saved() ? 'Salvo!' : 'Salvar' }}
+          {{ saved() ? 'Salvo!' : saving() ? 'Salvando...' : 'Salvar' }}
         </button>
       </div>
+      @if (saveError()) {
+        <p class="text-sm font-semibold text-destructive" role="alert">{{ saveError() }}</p>
+      }
 
       <!-- ── RESTAURANT OPEN/CLOSED STATUS ── -->
       <div class="rounded-2xl p-6 bg-card border border-border space-y-4">
@@ -240,6 +244,8 @@ export class SettingsComponent {
   readonly restaurantInfoSignal = this.ownerService.restaurantInfo;
 
   readonly saved = signal(false);
+  readonly saving = signal(false);
+  readonly saveError = signal('');
   readonly selectedPeriod = signal(60);
 
   readonly periodOptions = [30, 60, 90, 120];
@@ -290,15 +296,25 @@ export class SettingsComponent {
     return cutoff.toLocaleDateString('pt-BR');
   }
 
-  handleSave() {
+  async handleSave() {
+    if (this.saving()) return;
+    this.saved.set(false);
+    this.saveError.set('');
+    this.saving.set(true);
     const info = {
       ...this.restaurantInfo,
       priceValidityDays: this.selectedPeriod()
     };
-    this.restaurantInfo = info;
-    this.ownerService.pricePeriodDays.set(info.priceValidityDays);
-    this.ownerService.updateRestaurantInfo(info);
-    this.saved.set(true);
-    setTimeout(() => this.saved.set(false), 2000);
+    try {
+      await this.ownerService.updateRestaurantInfo(info);
+      this.restaurantInfo = { ...info };
+      this.saved.set(true);
+      setTimeout(() => this.saved.set(false), 2000);
+    } catch (error) {
+      console.error('Erro ao salvar as configurações do restaurante:', error);
+      this.saveError.set('Não foi possível salvar as configurações. Tente novamente.');
+    } finally {
+      this.saving.set(false);
+    }
   }
 }

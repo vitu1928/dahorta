@@ -6,6 +6,9 @@ import com.dahorta.api.dto.EnderecoEntregaRequestDTO;
 import com.dahorta.api.dto.ItemPedidoResponseDTO;
 import com.dahorta.api.dto.PedidoResponseDTO;
 import com.dahorta.api.dto.PedidoStatusEventoDTO;
+import com.dahorta.api.dto.ComboSlotDTO;
+import com.dahorta.api.dto.SelecaoComboRequestDTO;
+import com.dahorta.api.dto.SelecaoComboResponseDTO;
 import com.dahorta.api.entity.EnderecoEntrega;
 import com.dahorta.api.entity.ConfiguracaoRestaurante;
 import com.dahorta.api.entity.Cupom;
@@ -14,6 +17,7 @@ import com.dahorta.api.entity.MovimentacaoEstoque;
 import com.dahorta.api.entity.PerfilUsuario;
 import com.dahorta.api.entity.Pedido;
 import com.dahorta.api.entity.Produto;
+import com.dahorta.api.entity.SelecaoComboItemPedido;
 import com.dahorta.api.entity.StatusPedido;
 import com.dahorta.api.entity.TipoMovimentacaoEstoque;
 import com.dahorta.api.entity.Usuario;
@@ -26,6 +30,9 @@ import com.dahorta.api.repository.MovimentacaoEstoqueRepository;
 import com.dahorta.api.repository.PedidoRepository;
 import com.dahorta.api.repository.ProdutoRepository;
 import com.dahorta.api.repository.UsuarioRepository;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -58,7 +65,9 @@ public class PedidoService {
     private final ConfiguracaoRestauranteRepository configuracaoRepository;
     private final CupomService cupomService;
     private final PedidoEventPublisher pedidoEventPublisher;
-    private final BigDecimal taxaEntrega;
+    private final RestauranteDetalhesService restauranteDetalhesService;
+    private final ObjectMapper objectMapper;
+    private final BigDecimal taxaEntregaPadrao;
 
     public PedidoService(
             PedidoRepository pedidoRepository,
@@ -70,6 +79,8 @@ public class PedidoService {
             ConfiguracaoRestauranteRepository configuracaoRepository,
             CupomService cupomService,
             PedidoEventPublisher pedidoEventPublisher,
+            RestauranteDetalhesService restauranteDetalhesService,
+            ObjectMapper objectMapper,
             @Value("${dahorta.pedidos.taxa-entrega}") BigDecimal taxaEntrega) {
         this.pedidoRepository = pedidoRepository;
         this.produtoRepository = produtoRepository;
@@ -80,7 +91,9 @@ public class PedidoService {
         this.configuracaoRepository = configuracaoRepository;
         this.cupomService = cupomService;
         this.pedidoEventPublisher = pedidoEventPublisher;
-        this.taxaEntrega = taxaEntrega;
+        this.restauranteDetalhesService = restauranteDetalhesService;
+        this.objectMapper = objectMapper;
+        this.taxaEntregaPadrao = taxaEntrega;
     }
 
     @Transactional
@@ -95,6 +108,7 @@ public class PedidoService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Restaurante fechado para novos pedidos.");
         }
 
+        BigDecimal taxaEntrega = restauranteDetalhesService.taxaEntrega(taxaEntregaPadrao);
         String codigoEntrega = gerarCodigoEntrega();
         PedidoBuilder pedidoBuilder = PedidoBuilder.umPedido(
                 cliente, request.metodoPagamento(), paraEntidade(request.enderecoEntrega()),
@@ -112,14 +126,35 @@ public class PedidoService {
                         HttpStatus.CONFLICT, "Produto indisponível: " + produto.getNome());
             }
 
-            pedidoBuilder.adicionarItem(produto, itemRequest.quantidade());
-            produto.getIngredientes().forEach(ingrediente -> consumoPorInsumo.merge(
-                    ingrediente.getInsumo().getId(),
-                    ingrediente.getQuantidade().multiply(BigDecimal.valueOf(itemRequest.quantidade())),
-                    BigDecimal::add));
+            List<Produto> produtosParaBaixa = validarSelecoesCombo(produto, itemRequest.selecoesCombo())
+                    .stream()
+                    .map(selecao -> {
+                        Produto selecionado = produtoRepository.findById(selecao.produtoId())
+                                .orElseThrow(() -> new ResponseStatusException(
+                                        HttpStatus.NOT_FOUND, "Produto selecionado para o combo não encontrado."));
+                        if (!selecionado.isDisponivel()) {
+                            throw new ResponseStatusException(
+                                    HttpStatus.CONFLICT, "Produto indisponível no combo: " + selecionado.getNome());
+                        }
+                        return selecionado;
+                    })
+                    .toList();
+            List<SelecaoComboItemPedido> selecoesSnapshot = criarSnapshotsCombo(produto, itemRequest.selecoesCombo(), produtosParaBaixa);
+            pedidoBuilder.adicionarItem(produto, itemRequest.quantidade(), selecoesSnapshot);
+            List<Produto> produtosComBaixa = produtosParaBaixa.isEmpty() ? List.of(produto) : produtosParaBaixa;
+            produtosComBaixa.forEach(produtoComBaixa -> produtoComBaixa.getIngredientes().forEach(ingrediente ->
+                    consumoPorInsumo.merge(
+                            ingrediente.getInsumo().getId(),
+                            ingrediente.getQuantidade().multiply(BigDecimal.valueOf(itemRequest.quantidade())),
+                            BigDecimal::add)));
         }
 
         Pedido pedido = pedidoBuilder.construir();
+        BigDecimal pedidoMinimo = restauranteDetalhesService.pedidoMinimo();
+        if (pedido.getSubtotal().compareTo(pedidoMinimo) < 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "O pedido mínimo é R$ " + pedidoMinimo.toPlainString() + ".");
+        }
         Cupom cupom = null;
         if (request.cupomCodigo() != null && !request.cupomCodigo().isBlank()) {
             cupom = cupomRepository.findForUpdateByCodigo(request.cupomCodigo().trim())
@@ -385,7 +420,14 @@ public class PedidoService {
                         item.getQuantidade(),
                         item.getSubtotal(),
                         item.getProduto().getId(),
-                        item.getProduto().getImagem()))
+                        item.getProduto().getImagem(),
+                        item.getSelecoesCombo().stream()
+                                .map(selecao -> new SelecaoComboResponseDTO(
+                                        selecao.getSlotId(),
+                                        selecao.getSlotNomeSnapshot(),
+                                        selecao.getProdutoId(),
+                                        selecao.getNomeProdutoSnapshot()))
+                                .toList()))
                 .toList();
 
         return new PedidoResponseDTO(
@@ -407,6 +449,73 @@ public class PedidoService {
                 pedido.getCriadoEm(),
                 pedido.getAtualizadoEm(),
                 codigoEntrega);
+    }
+
+    private List<SelecaoComboRequestDTO> validarSelecoesCombo(
+            Produto produto,
+            List<SelecaoComboRequestDTO> selecoes
+    ) {
+        List<ComboSlotDTO> slots = lerSlotsCombo(produto);
+        List<SelecaoComboRequestDTO> escolhas = selecoes == null ? List.of() : selecoes;
+        if (slots.isEmpty()) {
+            if (!escolhas.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "O produto não possui opções de combo.");
+            }
+            return List.of();
+        }
+        if (slots.stream().map(ComboSlotDTO::id).distinct().count() != slots.size()) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Os slots do combo estão mal configurados.");
+        }
+        Map<String, SelecaoComboRequestDTO> porSlot = new LinkedHashMap<>();
+        for (SelecaoComboRequestDTO escolha : escolhas) {
+            if (porSlot.putIfAbsent(escolha.slotId(), escolha) != null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Há uma escolha duplicada para um slot do combo.");
+            }
+        }
+        if (porSlot.size() != slots.size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selecione uma opção para cada slot do combo.");
+        }
+        for (ComboSlotDTO slot : slots) {
+            SelecaoComboRequestDTO escolha = porSlot.get(slot.id());
+            if (escolha == null || slot.products() == null || !slot.products().contains(String.valueOf(escolha.produtoId()))) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A opção selecionada não pertence ao slot do combo.");
+            }
+        }
+        return slots.stream().map(slot -> porSlot.get(slot.id())).toList();
+    }
+
+    private List<ComboSlotDTO> lerSlotsCombo(Produto produto) {
+        String json = produto.getComboSlotsJson();
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(json, new TypeReference<>() {});
+        } catch (JsonProcessingException exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.INTERNAL_SERVER_ERROR, "Não foi possível ler a configuração do combo.", exception);
+        }
+    }
+
+    private List<SelecaoComboItemPedido> criarSnapshotsCombo(
+            Produto produto,
+            List<SelecaoComboRequestDTO> selecoes,
+            List<Produto> produtosSelecionados
+    ) {
+        List<ComboSlotDTO> slots = lerSlotsCombo(produto);
+        if (slots.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Produto> produtosPorId = new LinkedHashMap<>();
+        produtosSelecionados.forEach(item -> produtosPorId.put(item.getId(), item));
+        return slots.stream().map(slot -> {
+            SelecaoComboRequestDTO selecao = selecoes.stream()
+                    .filter(item -> item.slotId().equals(slot.id()))
+                    .findFirst()
+                    .orElseThrow();
+            Produto escolhido = produtosPorId.get(selecao.produtoId());
+            return new SelecaoComboItemPedido(slot.id(), slot.name(), escolhido.getId(), escolhido.getNome());
+        }).toList();
     }
 
     private String gerarCodigoEntrega() {

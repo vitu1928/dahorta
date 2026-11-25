@@ -79,7 +79,7 @@ public class EstoqueService {
         BigDecimal diferenca = request.quantidadeInicial().subtract(insumo.getQuantidadeAtual());
         if (diferenca.signum() != 0) {
             registrarMovimentacao(insumo, usuarioAtual(authentication), null, TipoMovimentacaoEstoque.AJUSTE,
-                    request.quantidadeInicial(), "Correção de quantidade durante atualização do insumo.");
+                    diferenca, "Correção de quantidade durante atualização do insumo.");
             insumo.definirQuantidade(request.quantidadeInicial());
         }
         return paraResposta(insumo);
@@ -111,7 +111,12 @@ public class EstoqueService {
             case BAIXA_PEDIDO -> throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "Baixas de pedido são registradas automaticamente no checkout.");
         };
-        registrarMovimentacao(insumo, usuario, null, request.tipo(), request.quantidade(), request.observacao());
+        BigDecimal quantidadeMovimentacao = request.tipo() == TipoMovimentacaoEstoque.AJUSTE
+                ? novaQuantidade.subtract(insumo.getQuantidadeAtual())
+                : request.quantidade();
+        if (quantidadeMovimentacao.signum() != 0) {
+            registrarMovimentacao(insumo, usuario, null, request.tipo(), quantidadeMovimentacao, request.observacao());
+        }
         insumo.definirQuantidade(novaQuantidade);
         return paraResposta(insumo);
     }
