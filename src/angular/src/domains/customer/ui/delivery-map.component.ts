@@ -27,6 +27,12 @@ interface GeocodeResult {
   address?: GeocodedAddress;
 }
 
+interface GeocodeLookup {
+  query: string;
+  matches: (result: GeocodeResult) => boolean;
+  approximate: (result: GeocodeResult) => boolean;
+}
+
 @Component({
   selector: 'app-delivery-map',
   standalone: true,
@@ -67,7 +73,14 @@ interface GeocodeResult {
           *ngIf="address() && !customerLocationAvailable() && !tilesUnavailable()"
           class="absolute left-3 right-3 top-3 rounded-lg bg-white/95 px-3 py-2 text-center text-xs text-muted-foreground shadow"
         >
-          Endereço não localizado; o mapa não exibirá um destino aproximado.
+          Não foi possível localizar o destino. Confira o endereço e tente novamente.
+        </p>
+        <p
+          *ngIf="customerLocationApproximate()"
+          class="absolute left-3 right-3 top-3 rounded-lg bg-white/95 px-3 py-2 text-center text-xs text-muted-foreground shadow"
+          role="status"
+        >
+          Marcador aproximado da região informada; não representa o endereço exato.
         </p>
         <p
           *ngIf="tilesUnavailable()"
@@ -205,6 +218,7 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
   private routeLine?: L.Polyline;
   private readonly resolvedCustomerCoords = signal<L.LatLngExpression | null>(null);
   readonly customerLocationAvailable = computed(() => this.resolvedCustomerCoords() !== null);
+  readonly customerLocationApproximate = signal(false);
   readonly tilesUnavailable = signal(false);
   private geocodeRequestId = 0;
   private readonly customerIcon = L.divIcon({
@@ -224,21 +238,30 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
       .replace(/^(rua|r|avenida|av|travessa|tv|alameda|al|estrada|rodovia)\s+/, '');
   }
 
-  private matchesAddress(result: GeocodeResult, addr: Address) {
+  private matchesCity(result: GeocodeResult, addr: Address) {
     const resultAddress = result.address;
     if (!resultAddress) return false;
 
-    const city = this.normalizeAddressPart(addr.city);
+    const city = this.normalizeAddressPart(addr.city).replace(/\s+[a-z]{2}$/, '');
     const resultCities = [
       resultAddress.city,
       resultAddress.town,
       resultAddress.village,
       resultAddress.municipality
     ].filter((value): value is string => Boolean(value));
-    if (city && !resultCities.some(value => this.normalizeAddressPart(value) === city)) {
+    if (city && !resultCities.some(value => {
+      const normalized = this.normalizeAddressPart(value);
+      return normalized === city || normalized.startsWith(`${city} `) || city.startsWith(`${normalized} `);
+    })) {
       return false;
     }
 
+    return true;
+  }
+
+  private matchesNeighborhood(result: GeocodeResult, addr: Address) {
+    const resultAddress = result.address;
+    if (!resultAddress) return false;
     const neighborhood = this.normalizeAddressPart(addr.neighborhood);
     const resultNeighborhoods = [
       resultAddress.neighbourhood,
@@ -246,13 +269,19 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
       resultAddress.city_district,
       resultAddress.quarter
     ].filter((value): value is string => Boolean(value));
-    if (neighborhood && !resultNeighborhoods.some(value => this.normalizeAddressPart(value) === neighborhood)) {
+    if (neighborhood && !resultNeighborhoods.some(value => {
+      const normalized = this.normalizeAddressPart(value);
+      return normalized === neighborhood || normalized.includes(neighborhood) || neighborhood.includes(normalized);
+    })) {
       return false;
     }
 
-    const zipCode = addr.zipCode.replace(/\D/g, '');
-    const resultZipCode = resultAddress.postcode?.replace(/\D/g, '');
-    if (zipCode && resultZipCode !== zipCode) {
+    return true;
+  }
+
+  private matchesStreet(result: GeocodeResult, addr: Address) {
+    const resultAddress = result.address;
+    if (!resultAddress || !this.matchesCity(result, addr)) {
       return false;
     }
 
@@ -266,46 +295,93 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
       return false;
     }
 
-    return true;
+    const hasNeighborhood = Boolean(
+      resultAddress.suburb || resultAddress.neighbourhood || resultAddress.city_district || resultAddress.quarter
+    );
+    return !addr.neighborhood || !hasNeighborhood
+      || this.matchesNeighborhood(result, addr);
+  }
+
+  private matchesPostcode(result: GeocodeResult, addr: Address) {
+    const zipCode = addr.zipCode.replace(/\D/g, '');
+    const resultZipCode = result.address?.postcode?.replace(/\D/g, '');
+    if (zipCode && resultZipCode !== zipCode) {
+      return false;
+    }
+
+    return this.matchesCity(result, addr);
   }
 
   private async geocodeAddress(addr: Address) {
     const requestId = ++this.geocodeRequestId;
     const street = [addr.street, addr.number].filter(Boolean).join(' ');
-    const query = [street, addr.neighborhood, addr.city, addr.zipCode, 'Brasil']
-      .filter(Boolean)
-      .join(', ');
-
-    try {
-      const params = new URLSearchParams({
-        format: 'jsonv2',
-        q: query,
-        countrycodes: 'br',
-        limit: '5',
-        addressdetails: '1'
+    const lookups: GeocodeLookup[] = [];
+    if (street) {
+      lookups.push({
+        query: [street, addr.neighborhood, addr.city, addr.zipCode, 'Brasil'].filter(Boolean).join(', '),
+        matches: (result: GeocodeResult) => this.matchesStreet(result, addr),
+        approximate: (result: GeocodeResult) => !result.address?.house_number
       });
-      const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`);
-      if (!response.ok) throw new Error(`Geocoding request failed with status ${response.status}`);
-      const results = await response.json() as GeocodeResult[];
-      if (requestId !== this.geocodeRequestId) return;
+    }
+    if (addr.zipCode) {
+      lookups.push({
+        query: [addr.zipCode, addr.city, 'Brasil'].filter(Boolean).join(', '),
+        matches: (result: GeocodeResult) => this.matchesPostcode(result, addr),
+        approximate: () => true
+      });
+    }
+    if (addr.neighborhood) {
+      lookups.push({
+        query: [addr.neighborhood, addr.city, 'Brasil'].filter(Boolean).join(', '),
+        matches: (result: GeocodeResult) => this.matchesCity(result, addr) && this.matchesNeighborhood(result, addr),
+        approximate: () => true
+      });
+    }
+    if (addr.city) {
+      lookups.push({
+        query: [addr.city, 'Brasil'].join(', '),
+        matches: (result: GeocodeResult) => this.matchesCity(result, addr),
+        approximate: () => true
+      });
+    }
 
-      for (const result of results) {
-        if (!this.matchesAddress(result, addr)) continue;
-        const lat = Number(result.lat);
-        const lon = Number(result.lon);
-        if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) {
-          continue;
-        }
-        this.setCustomerCoords([lat, lon]);
-        return;
+    for (const [index, lookup] of lookups.entries()) {
+      if (index > 0) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        if (requestId !== this.geocodeRequestId) return;
       }
-    } catch (error) {
-      if (requestId !== this.geocodeRequestId) return;
-      console.error('Geocoding error:', error);
+
+      try {
+        const params = new URLSearchParams({
+          format: 'jsonv2',
+          q: lookup.query,
+          countrycodes: 'br',
+          limit: '5',
+          addressdetails: '1'
+        });
+        const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`);
+        if (!response.ok) throw new Error(`Geocoding request failed with status ${response.status}`);
+        const results = await response.json() as GeocodeResult[];
+        if (requestId !== this.geocodeRequestId) return;
+
+        for (const result of results) {
+          if (!lookup.matches(result)) continue;
+          const lat = Number(result.lat);
+          const lon = Number(result.lon);
+          if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) {
+            continue;
+          }
+          this.setCustomerCoords([lat, lon], lookup.approximate(result));
+          return;
+        }
+      } catch (error) {
+        if (requestId !== this.geocodeRequestId) return;
+        console.error('Geocoding error:', error);
+      }
     }
 
     if (requestId === this.geocodeRequestId) {
-      console.warn('Não foi possível confirmar o endereço de entrega no mapa.');
+      console.warn('Não foi possível localizar o endereço de entrega no mapa.');
       this.setCustomerCoords(null);
     }
   }
@@ -391,10 +467,10 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
 
     const loc = this.visibleMotoboyLocation();
     const destination = this.resolvedCustomerCoords();
-    if (!loc || !destination) {
+    if (!loc || !destination || this.customerLocationApproximate()) {
       this.routeLine?.remove();
       this.routeLine = undefined;
-      if (destination && !loc) {
+      if (destination && (!loc || this.customerLocationApproximate())) {
         this.map.setView(destination, Math.max(this.map.getZoom(), 15));
       }
       return;
@@ -418,8 +494,9 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
     this.map.fitBounds(bounds, { padding: [40, 40] });
   }
 
-  private setCustomerCoords(coords: L.LatLngExpression | null) {
+  private setCustomerCoords(coords: L.LatLngExpression | null, approximate = false) {
     this.resolvedCustomerCoords.set(coords);
+    this.customerLocationApproximate.set(coords !== null && approximate);
     this.updateCustomerMarker(coords);
     this.updateRoute();
   }
@@ -435,7 +512,7 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
     if (this.customerMarker) {
       this.customerMarker.setLatLng(coords);
     } else {
-      this.customerMarker = L.marker(coords, { icon: this.customerIcon })
+      this.customerMarker = L.marker(coords, { icon: this.customerIcon, zIndexOffset: 1000 })
         .bindPopup('<b>Destino da Entrega</b>')
         .addTo(this.map);
     }
