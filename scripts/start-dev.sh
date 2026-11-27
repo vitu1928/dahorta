@@ -47,9 +47,13 @@ set -a
 source "$ENV_FILE"
 set +a
 
-if [[ ! -x "$ANGULAR/node_modules/.bin/ng" ]] || ! (cd "$ANGULAR" && node -e "require('rollup')" >/dev/null 2>&1); then
+if [[ ! -x "$ANGULAR/node_modules/.bin/ng" ]] ||
+  [[ ! -f "$ANGULAR/node_modules/@types/leaflet/index.d.ts" ]] ||
+  [[ ! -f "$ANGULAR/node_modules/maplibre-gl/package.json" ]] ||
+  [[ ! -f "$ANGULAR/node_modules/@maplibre/maplibre-gl-leaflet/package.json" ]] ||
+  ! (cd "$ANGULAR" && node -e "require('rollup')" >/dev/null 2>&1); then
   echo "Instalando dependências Angular..."
-  npm --prefix "$ANGULAR" install --legacy-peer-deps --no-package-lock --include=optional
+  npm --prefix "$ANGULAR" install --legacy-peer-deps --no-package-lock --include=dev --include=optional
 fi
 
 echo "Iniciando MySQL..."
