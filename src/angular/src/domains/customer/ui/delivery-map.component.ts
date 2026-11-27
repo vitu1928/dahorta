@@ -7,6 +7,26 @@ import { Address } from '../data-access/customer.models';
 
 setWorkerUrl(`/assets/maplibre-gl-worker.mjs?v=${getVersion()}`);
 
+interface GeocodedAddress {
+  house_number?: string;
+  road?: string;
+  neighbourhood?: string;
+  suburb?: string;
+  city_district?: string;
+  quarter?: string;
+  city?: string;
+  town?: string;
+  village?: string;
+  municipality?: string;
+  postcode?: string;
+}
+
+interface GeocodeResult {
+  lat: string;
+  lon: string;
+  address?: GeocodedAddress;
+}
+
 @Component({
   selector: 'app-delivery-map',
   standalone: true,
@@ -194,44 +214,98 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
     iconAnchor: [16, 16]
   });
 
+  private normalizeAddressPart(value: string) {
+    return value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+      .replace(/^(rua|r|avenida|av|travessa|tv|alameda|al|estrada|rodovia)\s+/, '');
+  }
+
+  private matchesAddress(result: GeocodeResult, addr: Address) {
+    const resultAddress = result.address;
+    if (!resultAddress) return false;
+
+    const city = this.normalizeAddressPart(addr.city);
+    const resultCities = [
+      resultAddress.city,
+      resultAddress.town,
+      resultAddress.village,
+      resultAddress.municipality
+    ].filter((value): value is string => Boolean(value));
+    if (city && !resultCities.some(value => this.normalizeAddressPart(value) === city)) {
+      return false;
+    }
+
+    const neighborhood = this.normalizeAddressPart(addr.neighborhood);
+    const resultNeighborhoods = [
+      resultAddress.neighbourhood,
+      resultAddress.suburb,
+      resultAddress.city_district,
+      resultAddress.quarter
+    ].filter((value): value is string => Boolean(value));
+    if (neighborhood && !resultNeighborhoods.some(value => this.normalizeAddressPart(value) === neighborhood)) {
+      return false;
+    }
+
+    const zipCode = addr.zipCode.replace(/\D/g, '');
+    const resultZipCode = resultAddress.postcode?.replace(/\D/g, '');
+    if (zipCode && resultZipCode !== zipCode) {
+      return false;
+    }
+
+    const street = this.normalizeAddressPart(addr.street);
+    if (street && resultAddress.road && this.normalizeAddressPart(resultAddress.road) !== street) {
+      return false;
+    }
+
+    const number = addr.number.trim().toLowerCase();
+    if (number && resultAddress.house_number && resultAddress.house_number.trim().toLowerCase() !== number) {
+      return false;
+    }
+
+    return true;
+  }
+
   private async geocodeAddress(addr: Address) {
     const requestId = ++this.geocodeRequestId;
     const street = [addr.street, addr.number].filter(Boolean).join(' ');
-    const queries = [
-      [street, addr.neighborhood, addr.city, addr.zipCode, 'Brasil'],
-      [addr.street, addr.neighborhood, addr.city, addr.zipCode, 'Brasil'],
-      [addr.zipCode, addr.city, 'Brasil']
-    ].map(parts => parts.filter(Boolean).join(', '));
+    const query = [street, addr.neighborhood, addr.city, addr.zipCode, 'Brasil']
+      .filter(Boolean)
+      .join(', ');
 
-    for (const query of queries) {
-      try {
-        const params = new URLSearchParams({
-          format: 'jsonv2',
-          q: query,
-          countrycodes: 'br',
-          limit: '1'
-        });
-        const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`);
-        if (!response.ok) throw new Error(`Geocoding request failed with status ${response.status}`);
-        const data = await response.json() as { lat: string; lon: string }[];
-        if (requestId !== this.geocodeRequestId) return;
-        if (!data.length) continue;
+    try {
+      const params = new URLSearchParams({
+        format: 'jsonv2',
+        q: query,
+        countrycodes: 'br',
+        limit: '5',
+        addressdetails: '1'
+      });
+      const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`);
+      if (!response.ok) throw new Error(`Geocoding request failed with status ${response.status}`);
+      const results = await response.json() as GeocodeResult[];
+      if (requestId !== this.geocodeRequestId) return;
 
-        const lat = Number(data[0].lat);
-        const lon = Number(data[0].lon);
+      for (const result of results) {
+        if (!this.matchesAddress(result, addr)) continue;
+        const lat = Number(result.lat);
+        const lon = Number(result.lon);
         if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) {
           continue;
         }
         this.setCustomerCoords([lat, lon]);
         return;
-      } catch (error) {
-        if (requestId !== this.geocodeRequestId) return;
-        console.error('Geocoding error:', error);
       }
+    } catch (error) {
+      if (requestId !== this.geocodeRequestId) return;
+      console.error('Geocoding error:', error);
     }
 
     if (requestId === this.geocodeRequestId) {
-      console.warn('Não foi possível localizar o endereço de entrega no mapa.');
+      console.warn('Não foi possível confirmar o endereço de entrega no mapa.');
       this.setCustomerCoords(null);
     }
   }
@@ -306,12 +380,6 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
     this.updateCustomerMarker(this.resolvedCustomerCoords());
     this.updateRoute();
 
-    // Apply address-based coords if address is already available
-    const addr = this.address();
-    if (addr) {
-      this.geocodeAddress(addr);
-    }
-
     // Update motoboy location immediately if already available
     if (this.visibleMotoboyLocation()) {
       this.updateMotoboyPosition(this.visibleMotoboyLocation());
@@ -326,6 +394,9 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
     if (!loc || !destination) {
       this.routeLine?.remove();
       this.routeLine = undefined;
+      if (destination && !loc) {
+        this.map.setView(destination, Math.max(this.map.getZoom(), 15));
+      }
       return;
     }
     const start = [loc.lat, loc.lng] as L.LatLngExpression;
