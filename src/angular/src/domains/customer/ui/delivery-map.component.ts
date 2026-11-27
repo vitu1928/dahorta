@@ -1,7 +1,11 @@
 import { Component, ElementRef, ViewChild, AfterViewInit, OnDestroy, OnInit, input, effect, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import * as L from 'leaflet';
+import { maplibreGL } from '@maplibre/maplibre-gl-leaflet';
+import { getVersion, setWorkerUrl } from 'maplibre-gl';
 import { Address } from '../data-access/customer.models';
+
+setWorkerUrl(`/assets/maplibre-gl-worker.mjs?v=${getVersion()}`);
 
 @Component({
   selector: 'app-delivery-map',
@@ -285,13 +289,19 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
       12
     );
 
-    // Load OpenStreetMap tiles
-    const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'
+    this.map.attributionControl.addAttribution(
+      '<a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> | &copy; <a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">OpenMapTiles</a> | Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>'
+    );
+
+    const tiles = maplibreGL({
+      style: 'https://tiles.openfreemap.org/styles/liberty',
+      attributionControl: false
     });
-    tiles.on('tileerror', () => this.tilesUnavailable.set(true));
     tiles.addTo(this.map);
+    tiles.getMaplibreMap().on('error', event => {
+      this.tilesUnavailable.set(true);
+      console.error('MapLibre map error:', event.error);
+    });
 
     this.updateCustomerMarker(this.resolvedCustomerCoords());
     this.updateRoute();
