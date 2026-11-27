@@ -27,10 +27,37 @@ interface GeocodeResult {
   address?: GeocodedAddress;
 }
 
+interface PhotonFeature {
+  geometry: {
+    coordinates: [number, number];
+  };
+  properties: {
+    house_number?: string;
+    housenumber?: string;
+    road?: string;
+    street?: string;
+    neighbourhood?: string;
+    district?: string;
+    suburb?: string;
+    city?: string;
+    town?: string;
+    village?: string;
+    municipality?: string;
+    locality?: string;
+    postcode?: string;
+  };
+}
+
 interface GeocodeLookup {
   query: string;
   matches: (result: GeocodeResult) => boolean;
   approximate: (result: GeocodeResult) => boolean;
+}
+
+interface PhotonLookup {
+  query: string;
+  matches: (feature: PhotonFeature) => boolean;
+  approximate: (feature: PhotonFeature) => boolean;
 }
 
 @Component({
@@ -70,10 +97,17 @@ interface GeocodeLookup {
       <div class="relative bg-muted h-[300px]">
         <div #mapContainer class="w-full h-full"></div>
         <p
-          *ngIf="address() && !customerLocationAvailable() && !tilesUnavailable()"
+          *ngIf="address() && customerLocationLoading() && !tilesUnavailable()"
+          class="absolute left-3 right-3 top-3 rounded-lg bg-white/95 px-3 py-2 text-center text-xs text-muted-foreground shadow"
+          role="status"
+        >
+          Localizando o endereço informado...
+        </p>
+        <p
+          *ngIf="address() && !customerLocationAvailable() && !customerLocationLoading() && !tilesUnavailable()"
           class="absolute left-3 right-3 top-3 rounded-lg bg-white/95 px-3 py-2 text-center text-xs text-muted-foreground shadow"
         >
-          Não foi possível localizar o destino. Confira o endereço e tente novamente.
+          Não foi possível localizar esse endereço no serviço de mapas.
         </p>
         <p
           *ngIf="customerLocationApproximate()"
@@ -218,6 +252,7 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
   private routeLine?: L.Polyline;
   private readonly resolvedCustomerCoords = signal<L.LatLngExpression | null>(null);
   readonly customerLocationAvailable = computed(() => this.resolvedCustomerCoords() !== null);
+  readonly customerLocationLoading = signal(false);
   readonly customerLocationApproximate = signal(false);
   readonly tilesUnavailable = signal(false);
   private geocodeRequestId = 0;
@@ -286,7 +321,7 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
     }
 
     const street = this.normalizeAddressPart(addr.street);
-    if (street && resultAddress.road && this.normalizeAddressPart(resultAddress.road) !== street) {
+    if (street && (!resultAddress.road || this.normalizeAddressPart(resultAddress.road) !== street)) {
       return false;
     }
 
@@ -295,11 +330,7 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
       return false;
     }
 
-    const hasNeighborhood = Boolean(
-      resultAddress.suburb || resultAddress.neighbourhood || resultAddress.city_district || resultAddress.quarter
-    );
-    return !addr.neighborhood || !hasNeighborhood
-      || this.matchesNeighborhood(result, addr);
+    return !addr.neighborhood || this.matchesNeighborhood(result, addr);
   }
 
   private matchesPostcode(result: GeocodeResult, addr: Address) {
@@ -312,8 +343,109 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
     return this.matchesCity(result, addr);
   }
 
+  private matchesPhotonAddress(feature: PhotonFeature, addr: Address) {
+    const properties = feature.properties;
+    const city = properties.city || properties.town || properties.village || properties.municipality;
+    const inputCity = this.normalizeAddressPart(addr.city).replace(/\s+[a-z]{2}$/, '');
+    const resultCity = city ? this.normalizeAddressPart(city) : '';
+    if (inputCity && resultCity && resultCity !== inputCity) return false;
+
+    const inputZip = addr.zipCode.replace(/\D/g, '');
+    const resultZip = properties.postcode?.replace(/\D/g, '');
+    if (inputZip && resultZip && inputZip !== resultZip) return false;
+    if (inputCity && !resultCity && inputZip !== resultZip) return false;
+
+    const neighborhood = properties.district || properties.neighbourhood || properties.suburb || properties.locality;
+    if (addr.neighborhood && neighborhood
+      && this.normalizeAddressPart(neighborhood) !== this.normalizeAddressPart(addr.neighborhood)) {
+      return false;
+    }
+
+    const street = properties.street || properties.road;
+    if (addr.street && street
+      && this.normalizeAddressPart(street) !== this.normalizeAddressPart(addr.street)) {
+      return false;
+    }
+
+    const number = properties.house_number || properties.housenumber;
+    return !addr.number || !number || number.trim().toLowerCase() === addr.number.trim().toLowerCase();
+  }
+
+  private async geocodeWithPhoton(addr: Address, requestId: number) {
+    const street = [addr.number, addr.street].filter(Boolean).join(' ');
+    const normalize = (value: string) => this.normalizeAddressPart(value);
+    const inputZip = addr.zipCode.replace(/\D/g, '');
+    const lookups: PhotonLookup[] = [];
+
+    if (street && addr.street) {
+      lookups.push({
+        query: [street, addr.neighborhood, addr.city, addr.zipCode, 'Brasil'].filter(Boolean).join(', '),
+        matches: feature => {
+          const resultStreet = feature.properties.street || feature.properties.road;
+          if (!resultStreet || normalize(resultStreet) !== normalize(addr.street)) return false;
+          return this.matchesPhotonAddress(feature, addr);
+        },
+        approximate: feature => {
+          const number = feature.properties.house_number || feature.properties.housenumber;
+          return !number || number.trim().toLowerCase() !== addr.number.trim().toLowerCase();
+        }
+      });
+    }
+
+    if (inputZip) {
+      lookups.push({
+        query: [addr.zipCode, addr.city, 'Brasil'].filter(Boolean).join(', '),
+        matches: feature => feature.properties.postcode?.replace(/\D/g, '') === inputZip
+          && this.matchesPhotonAddress(feature, addr),
+        approximate: () => true
+      });
+    }
+
+    if (addr.neighborhood) {
+      lookups.push({
+        query: [addr.neighborhood, addr.city, 'Brasil'].filter(Boolean).join(', '),
+        matches: feature => {
+          const neighborhood = feature.properties.district
+            || feature.properties.neighbourhood
+            || feature.properties.suburb
+            || feature.properties.locality;
+          if (!neighborhood || normalize(neighborhood) !== normalize(addr.neighborhood)) return false;
+          return this.matchesPhotonAddress(feature, addr);
+        },
+        approximate: () => true
+      });
+    }
+
+    for (const [index, lookup] of lookups.entries()) {
+      if (index > 0) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        if (requestId !== this.geocodeRequestId) return false;
+      }
+
+      const params = new URLSearchParams({ q: lookup.query, limit: '10', lang: 'en' });
+      const response = await fetch(`https://photon.komoot.io/api/?${params}`);
+      if (!response.ok) throw new Error(`Photon geocoding failed with status ${response.status}`);
+      const data = await response.json() as { features: PhotonFeature[] };
+      if (requestId !== this.geocodeRequestId) return false;
+
+      for (const feature of data.features) {
+        if (!lookup.matches(feature)) continue;
+        const [lng, lat] = feature.geometry.coordinates;
+        if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+          continue;
+        }
+
+        this.setCustomerCoords([lat, lng], lookup.approximate(feature));
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   private async geocodeAddress(addr: Address) {
     const requestId = ++this.geocodeRequestId;
+    this.customerLocationLoading.set(true);
     const street = [addr.street, addr.number].filter(Boolean).join(' ');
     const lookups: GeocodeLookup[] = [];
     if (street) {
@@ -337,14 +469,6 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
         approximate: () => true
       });
     }
-    if (addr.city) {
-      lookups.push({
-        query: [addr.city, 'Brasil'].join(', '),
-        matches: (result: GeocodeResult) => this.matchesCity(result, addr),
-        approximate: () => true
-      });
-    }
-
     for (const [index, lookup] of lookups.entries()) {
       if (index > 0) {
         await new Promise(resolve => setTimeout(resolve, 1000));
@@ -381,8 +505,18 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
     }
 
     if (requestId === this.geocodeRequestId) {
+      try {
+        if (await this.geocodeWithPhoton(addr, requestId)) return;
+      } catch (error) {
+        if (requestId !== this.geocodeRequestId) return;
+        console.error('Photon geocoding error:', error);
+      }
+    }
+
+    if (requestId === this.geocodeRequestId) {
       console.warn('Não foi possível localizar o endereço de entrega no mapa.');
       this.setCustomerCoords(null);
+      this.customerLocationLoading.set(false);
     }
   }
 
@@ -400,6 +534,7 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
         this.geocodeAddress(addr);
       } else {
         this.geocodeRequestId++;
+        this.customerLocationLoading.set(false);
         this.setCustomerCoords(null);
       }
     });
@@ -496,6 +631,7 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
 
   private setCustomerCoords(coords: L.LatLngExpression | null, approximate = false) {
     this.resolvedCustomerCoords.set(coords);
+    this.customerLocationLoading.set(false);
     this.customerLocationApproximate.set(coords !== null && approximate);
     this.updateCustomerMarker(coords);
     this.updateRoute();
