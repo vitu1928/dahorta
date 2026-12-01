@@ -221,6 +221,14 @@ URL HTTPS pública da API Railway e o caminho `/api/v1` (por exemplo,
 frontend; ela não é um segredo. A API Railway deve permitir o domínio da Vercel
 em `CORS_ALLOWED_ORIGIN`.
 
+Para executar API e MySQL em um único serviço Railway, use `/src/backend` como
+diretório raiz para o `Dockerfile`. Anexe um volume persistente em
+`/var/lib/mysql` antes do primeiro deploy e deixe o comando de start padrão da
+imagem. A imagem inicia o MySQL local e depois a API; nesse modo, não configure
+`DB_URL`, `DB_USERNAME` nem `DB_PASSWORD`. `JWT_SECRET` continua obrigatório.
+Este modo usa um banco novo no volume anexado; dados de outro serviço MySQL não
+são copiados automaticamente.
+
 ---
 
 ## 📈 Roadmap
