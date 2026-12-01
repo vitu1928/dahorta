@@ -229,8 +229,11 @@ imagem. A imagem inicia o MySQL local e depois a API; nesse modo, não configure
 Configure também `ADMIN_EMAIL` e `ADMIN_PASSWORD`: o seed demonstrativo precisa
 de um administrador para atribuir as compras e movimentações de estoque. No
 primeiro início, o container aplica uma carga fictícia de estoque, fornecedores,
-preços, fichas técnicas, compras e cupons uma vez por volume. O seed não importa
-dados de outro serviço MySQL e não representa compras ou saldos reais.
+preços, fichas técnicas, compras, cupons e 100 pedidos entregues (aprox. R$ 1
+milhão, distribuídos nos últimos 90 dias) uma vez por volume. Os pedidos são
+marcados como fictícios e associados a uma conta cliente demonstrativa; não
+representam vendas reais nem alteram o saldo do estoque. O seed não importa
+dados de outro serviço MySQL.
 
 ---
 

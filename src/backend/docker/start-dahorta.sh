@@ -4,6 +4,7 @@ set -Eeuo pipefail
 data_directory=/var/lib/mysql
 credentials_file="${data_directory}/.dahorta-db-credentials"
 seed_marker="${data_directory}/.dahorta-demo-seed-applied"
+orders_seed_marker="${data_directory}/.dahorta-demo-orders-seed-applied"
 mysql_pid=""
 api_pid=""
 
@@ -141,6 +142,54 @@ if [[ ! -s "$seed_marker" ]]; then
   mv "$temporary_seed_marker" "$seed_marker"
 else
   echo "Carga demonstrativa já aplicada neste volume; nenhuma linha será reaplicada."
+fi
+
+if [[ ! -s "$orders_seed_marker" ]]; then
+  demo_customer_count="$(MYSQL_PWD="$MYSQL_PASSWORD" mysql --protocol=TCP --host=127.0.0.1 \
+    --user="$MYSQL_USER" --database="$MYSQL_DATABASE" --batch --skip-column-names \
+    --execute="SELECT COUNT(*) FROM usuarios WHERE email = 'pedidos.demonstracao@dahorta.invalid' AND perfil = 'CLIENTE' AND ativo = TRUE")"
+
+  if [[ "$demo_customer_count" -eq 0 ]]; then
+    demo_customer_password="$(openssl rand -hex 32)"
+    registration_status="$(
+      printf '{"nome":"Cliente demonstrativo","email":"pedidos.demonstracao@dahorta.invalid","senha":"%s","telefone":null}' \
+        "$demo_customer_password" |
+        curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+          --max-time 15 --header 'Content-Type: application/json' \
+          --data-binary @- "http://127.0.0.1:${PORT:-8080}/api/v1/auth/register"
+    )"
+    unset demo_customer_password
+    if [[ "$registration_status" != "201" ]]; then
+      echo "Não foi possível criar a conta cliente necessária para os pedidos demonstrativos." >&2
+      exit 1
+    fi
+  fi
+
+  echo "Aplicando 100 pedidos demonstrativos entregues."
+  if ! MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --protocol=TCP --host=127.0.0.1 \
+    --user=root --database="$MYSQL_DATABASE" < /app/demo-orders-seed.sql; then
+    echo "A carga de pedidos demonstrativos falhou; será tentada novamente no próximo início." >&2
+    exit 1
+  fi
+
+  demo_order_summary="$(MYSQL_PWD="$MYSQL_PASSWORD" mysql --protocol=TCP --host=127.0.0.1 \
+    --user="$MYSQL_USER" --database="$MYSQL_DATABASE" --batch --skip-column-names \
+    --execute="SELECT COUNT(*), ROUND(SUM(total), 2) FROM pedidos WHERE observacoes LIKE 'DADO FICTICIO - NAO E VENDA REAL. DEMO-ORDERS-%'")"
+  demo_order_count="${demo_order_summary%%$'\t'*}"
+  if [[ "$demo_order_count" != "100" ]]; then
+    echo "Esperados 100 pedidos demonstrativos, encontrados ${demo_order_count:-0}." >&2
+    exit 1
+  fi
+
+  temporary_orders_seed_marker="${orders_seed_marker}.$$"
+  (
+    umask 077
+    printf 'demo-orders-seed-v1\n' > "$temporary_orders_seed_marker"
+  )
+  mv "$temporary_orders_seed_marker" "$orders_seed_marker"
+  echo "Pedidos demonstrativos aplicados. Quantidade e faturamento (R$): ${demo_order_summary}."
+else
+  echo "Pedidos demonstrativos já aplicados neste volume."
 fi
 
 wait "$api_pid"

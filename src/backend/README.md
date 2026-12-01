@@ -52,7 +52,10 @@ históricos de preço (65 insumos × 3 fornecedores × 3 datas). Também registr
 65 movimentos de saldo inicial, 3 compras demonstrativas com 8 itens, mais
 8 movimentos de entrada e 8 preços associados às compras, além de 3 cupons.
 As compras são fictícias, totalizam R$ 876,70 e aparecem para fins de
-demonstração; despesas não são incluídas na carga.
+demonstração. Na implantação Railway, também são criados 100 pedidos fictícios
+entregues, distribuídos pelos últimos 90 dias e com valor total próximo de
+R$ 1 milhão; eles usam uma conta cliente demonstrativa e não alteram o estoque.
+Despesas não são incluídas na carga.
 Quantidades e preços são sintéticos; os preços representam a unidade cadastrada
 (kg, litro ou unidade), não uma cotação real. O SQL pode ser reaplicado sem
 apagar dados nem duplicar as linhas demonstrativas. Não use esses valores como
