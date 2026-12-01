@@ -544,19 +544,31 @@ export class RestOwnerService extends OwnerService {
       : movement.type === 'exit_auto' ? 'BAIXA_PEDIDO'
       : 'SAIDA_MANUAL';
     if (!Number.isSafeInteger(insumoId) || insumoId <= 0 || movement.quantity <= 0 || tipo === 'BAIXA_PEDIDO') {
-      console.error('Não foi possível registrar a movimentação: insumo ou quantidade inválidos.');
-      return;
+      throw new Error('Não foi possível registrar a movimentação: insumo ou quantidade inválidos.');
     }
 
-    this.http.post<InsumoApi>(`${this.apiUrl}/estoque/movimentacoes`, {
+    const updated = await firstValueFrom(this.http.post<InsumoApi>(`${this.apiUrl}/estoque/movimentacoes`, {
       insumoId,
       tipo,
       quantidade: movement.quantity,
       observacao: movement.notes ?? null
-    }).subscribe({
-      next: () => this.refreshRestData(),
-      error: err => console.error('Erro ao registrar movimentação pela API:', err)
-    });
+    }));
+
+    const itemId = String(updated.id);
+    const quantity = Number(updated.quantidadeAtual);
+    const minimum = Number(updated.quantidadeMinima);
+    this.insumos.update(items => items.map(item =>
+      item.id === itemId ? this.toInsumo(updated) : item
+    ));
+    this.employeeService.stockItems.update(items => items.map(item =>
+      item.id === itemId ? {
+        ...item,
+        currentQuantity: quantity,
+        minQuantity: minimum,
+        minAlert: minimum
+      } : item
+    ));
+    this.refreshRestData();
   }
 
   override async adjustStock(stockItemId: string, quantity: number, notes?: string): Promise<void> {

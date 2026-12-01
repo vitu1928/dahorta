@@ -33,7 +33,7 @@ export abstract class OwnerService {
   abstract getTechnicalSheetByProduct(productId: string): TechnicalSheet | undefined;
 
   // Stock Movements & Adjustments
-  abstract addStockMovement(movement: Omit<StockMovement, 'id' | 'timestamp'>): void;
+  abstract addStockMovement(movement: Omit<StockMovement, 'id' | 'timestamp'>): Promise<void>;
   abstract adjustStock(stockItemId: string, quantity: number, notes?: string): void;
   abstract checkStockAvailability(productId: string, quantity: number): { available: boolean; missing: string[] };
 

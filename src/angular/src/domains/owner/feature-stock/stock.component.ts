@@ -5,6 +5,7 @@ import { EmployeeService } from '../../employee/data-access/employee.service';
 import { OwnerService } from '../data-access/owner.service';
 import { StockItem, StockMovement, InsumoUnit } from '../data-access/owner.models';
 import { AuthService } from '../../auth/data-access/auth.service';
+import { ToastService } from '../../../shared/data-access/toast.service';
 
 @Component({
   selector: 'app-stock',
@@ -212,8 +213,16 @@ import { AuthService } from '../../auth/data-access/auth.service';
             </div>
 
             <div class="flex gap-3 pt-2">
-              <button (click)="closeMovementModal()" class="flex-1 py-3 px-4 rounded-xl font-bold bg-muted border border-border text-muted-foreground hover:bg-muted/80 cursor-pointer">Cancelar</button>
-              <button (click)="saveMovement()" class="flex-1 py-3 px-4 rounded-xl font-bold bg-primary text-white border-none cursor-pointer">Confirmar</button>
+              <button
+                (click)="closeMovementModal()"
+                [disabled]="savingMovement()"
+                class="flex-1 py-3 px-4 rounded-xl font-bold bg-muted border border-border text-muted-foreground hover:bg-muted/80 cursor-pointer disabled:opacity-50"
+              >Cancelar</button>
+              <button
+                (click)="saveMovement()"
+                [disabled]="savingMovement() || movementQuantity <= 0"
+                class="flex-1 py-3 px-4 rounded-xl font-bold bg-primary text-white border-none cursor-pointer disabled:opacity-50"
+              >{{ savingMovement() ? 'Salvando...' : 'Confirmar' }}</button>
             </div>
           </div>
         </div>
@@ -269,6 +278,7 @@ export class StockComponent {
   private employeeService = inject(EmployeeService);
   private ownerService = inject(OwnerService);
   private authService = inject(AuthService);
+  private readonly toast = inject(ToastService);
 
   readonly searchQuery = signal<string>('');
   readonly categoryFilter = signal<string>('all');
@@ -279,6 +289,7 @@ export class StockComponent {
   readonly selectedItem = signal<StockItem | null>(null);
 
   readonly showMovementModal = signal(false);
+  readonly savingMovement = signal(false);
   readonly movementType = signal<'entry' | 'exit_manual'>('entry');
   movementQuantity = 0;
   movementNotes = '';
@@ -455,25 +466,35 @@ export class StockComponent {
   }
 
   closeMovementModal() {
+    if (this.savingMovement()) return;
     this.showMovementModal.set(false);
     this.selectedItem.set(null);
   }
 
-  saveMovement() {
+  async saveMovement(): Promise<void> {
     const item = this.selectedItem();
-    if (!item || this.movementQuantity <= 0) return;
+    if (!item || this.movementQuantity <= 0 || this.savingMovement()) return;
 
     const user = this.authService.currentUser();
-    this.ownerService.addStockMovement({
-      stockItemId: item.id,
-      type: this.movementType(),
-      quantity: this.movementQuantity,
-      userId: user?.id || 'owner',
-      userName: user?.name || 'Rafael Mendes',
-      notes: this.movementNotes || undefined
-    });
-
-    this.closeMovementModal();
+    this.savingMovement.set(true);
+    try {
+      await this.ownerService.addStockMovement({
+        stockItemId: item.id,
+        type: this.movementType(),
+        quantity: this.movementQuantity,
+        userId: user?.id || 'owner',
+        userName: user?.name || 'Rafael Mendes',
+        notes: this.movementNotes || undefined
+      });
+      this.toast.success('Movimentação registrada e estoque atualizado.');
+      this.showMovementModal.set(false);
+      this.selectedItem.set(null);
+    } catch (error) {
+      console.error('Erro ao registrar movimentação de estoque:', error);
+      this.toast.error('Não foi possível registrar a movimentação. Verifique a quantidade e tente novamente.');
+    } finally {
+      this.savingMovement.set(false);
+    }
   }
 
   // History Actions

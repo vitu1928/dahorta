@@ -14,6 +14,7 @@ interface GeocodedAddress {
   suburb?: string;
   city_district?: string;
   quarter?: string;
+  residential?: string;
   city?: string;
   town?: string;
   village?: string;
@@ -302,7 +303,8 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
       resultAddress.neighbourhood,
       resultAddress.suburb,
       resultAddress.city_district,
-      resultAddress.quarter
+      resultAddress.quarter,
+      resultAddress.residential
     ].filter((value): value is string => Boolean(value));
     if (neighborhood && !resultNeighborhoods.some(value => {
       const normalized = this.normalizeAddressPart(value);
