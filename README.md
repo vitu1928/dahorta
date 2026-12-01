@@ -213,6 +213,14 @@ Realize o deploy:
 firebase deploy
 ```
 
+### Vercel e Railway
+
+Configure o frontend da Vercel com a variável de ambiente `API_URL`, contendo a
+URL HTTPS pública da API Railway e o caminho `/api/v1` (por exemplo,
+`https://sua-api.up.railway.app/api/v1`). O build injeta essa configuração no
+frontend; ela não é um segredo. A API Railway deve permitir o domínio da Vercel
+em `CORS_ALLOWED_ORIGIN`.
+
 ---
 
 ## 📈 Roadmap

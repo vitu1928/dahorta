@@ -32,7 +32,7 @@ export class RestAddressService extends AddressService {
     effect(() => {
       const user = this.authService.currentUser();
       this.storedAddresses.set([]);
-      if (user) {
+      if (user?.role === 'customer') {
         void this.loadAddresses(user.id);
       }
     });
