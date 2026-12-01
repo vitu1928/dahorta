@@ -226,8 +226,11 @@ diretório raiz para o `Dockerfile`. Anexe um volume persistente em
 `/var/lib/mysql` antes do primeiro deploy e deixe o comando de start padrão da
 imagem. A imagem inicia o MySQL local e depois a API; nesse modo, não configure
 `DB_URL`, `DB_USERNAME` nem `DB_PASSWORD`. `JWT_SECRET` continua obrigatório.
-Este modo usa um banco novo no volume anexado; dados de outro serviço MySQL não
-são copiados automaticamente.
+Configure também `ADMIN_EMAIL` e `ADMIN_PASSWORD`: o seed demonstrativo precisa
+de um administrador para atribuir as compras e movimentações de estoque. No
+primeiro início, o container aplica uma carga fictícia de estoque, fornecedores,
+preços, fichas técnicas, compras e cupons uma vez por volume. O seed não importa
+dados de outro serviço MySQL e não representa compras ou saldos reais.
 
 ---
 

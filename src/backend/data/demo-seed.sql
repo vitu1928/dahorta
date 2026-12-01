@@ -1,6 +1,7 @@
--- Carga demonstrativa para desenvolvimento local.
+-- Carga demonstrativa de desenvolvimento e implantação explicitamente solicitada.
 -- Pressupoe que a API ja foi iniciada: ela cria o schema, o cardapio e o admin.
--- Valores de estoque, fichas, fornecedores e precos sao ficticios; nao usar em producao.
+-- Estoque, fichas, fornecedores, precos, compras e cupons sao ficticios.
+-- Nao representam saldos, compras ou custos reais.
 -- Seguro para reaplicar: nao apaga nem substitui dados existentes.
 
 USE dahorta;
@@ -264,6 +265,124 @@ WHERE ingredient.nome IN (
       WHERE existing.insumo_id = ingredient.id
         AND existing.usuario_id = admin.id
         AND existing.observacao = 'Saldo inicial demonstrativo; nao representa contagem fisica.'
+  );
+
+INSERT INTO compras (fornecedor_id, usuario_id, criada_em, recebida_em, observacao, total)
+SELECT supplier.id, admin.id, seed.criada_em, seed.recebida_em, seed.observacao, seed.total
+FROM (
+    SELECT 'hortifruti@demo.example' AS fornecedor_email,
+           TIMESTAMP(DATE_SUB(CURRENT_DATE, INTERVAL 3 DAY), '09:00:00') AS criada_em,
+           TIMESTAMP(DATE_SUB(CURRENT_DATE, INTERVAL 3 DAY), '10:00:00') AS recebida_em,
+           'Compra demonstrativa - Hortifruti Demo da Serra' AS observacao,
+           386.50 AS total
+    UNION ALL
+    SELECT 'distribuidora@demo.example',
+           TIMESTAMP(DATE_SUB(CURRENT_DATE, INTERVAL 2 DAY), '09:00:00'),
+           TIMESTAMP(DATE_SUB(CURRENT_DATE, INTERVAL 2 DAY), '10:00:00'),
+           'Compra demonstrativa - Distribuidora Demo Verde',
+           279.10
+    UNION ALL
+    SELECT 'emporio@demo.example',
+           TIMESTAMP(DATE_SUB(CURRENT_DATE, INTERVAL 1 DAY), '09:00:00'),
+           TIMESTAMP(DATE_SUB(CURRENT_DATE, INTERVAL 1 DAY), '10:00:00'),
+           'Compra demonstrativa - Emporio Demo Natural',
+           211.10
+) AS seed
+JOIN fornecedores supplier ON supplier.email = seed.fornecedor_email
+JOIN usuarios admin ON admin.perfil = 'ADMIN' AND admin.ativo = TRUE
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM compras existing
+    WHERE existing.fornecedor_id = supplier.id
+      AND existing.usuario_id = admin.id
+      AND existing.observacao = seed.observacao
+);
+
+INSERT INTO itens_compra (compra_id, insumo_id, quantidade, preco_unitario, subtotal)
+SELECT purchase.id, ingredient.id, seed.quantidade, seed.preco_unitario,
+       ROUND(seed.quantidade * seed.preco_unitario, 2)
+FROM (
+    SELECT 'Compra demonstrativa - Hortifruti Demo da Serra' AS observacao,
+           'Quinoa' AS insumo, 5.000 AS quantidade, 33.50 AS preco_unitario
+    UNION ALL
+    SELECT 'Compra demonstrativa - Hortifruti Demo da Serra',
+           'Peito de frango', 10.000, 21.90
+    UNION ALL
+    SELECT 'Compra demonstrativa - Distribuidora Demo Verde',
+           'Abacate', 8.000, 15.20
+    UNION ALL
+    SELECT 'Compra demonstrativa - Distribuidora Demo Verde',
+           'Tomate cereja', 5.000, 18.50
+    UNION ALL
+    SELECT 'Compra demonstrativa - Distribuidora Demo Verde',
+           'Cenoura', 10.000, 6.50
+    UNION ALL
+    SELECT 'Compra demonstrativa - Emporio Demo Natural',
+           'Arroz integral', 10.000, 8.50
+    UNION ALL
+    SELECT 'Compra demonstrativa - Emporio Demo Natural',
+           'Grao-de-bico', 5.000, 14.50
+    UNION ALL
+    SELECT 'Compra demonstrativa - Emporio Demo Natural',
+           'Banana', 8.000, 6.70
+) AS seed
+JOIN compras purchase ON purchase.observacao = seed.observacao
+JOIN insumos_estoque ingredient ON ingredient.nome = seed.insumo
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM itens_compra existing
+    WHERE existing.compra_id = purchase.id
+      AND existing.insumo_id = ingredient.id
+);
+
+UPDATE insumos_estoque ingredient
+JOIN itens_compra item ON item.insumo_id = ingredient.id
+JOIN compras purchase ON purchase.id = item.compra_id
+JOIN usuarios admin ON admin.id = purchase.usuario_id
+SET ingredient.quantidade_atual = ingredient.quantidade_atual + item.quantidade
+WHERE purchase.observacao LIKE 'Compra demonstrativa - %'
+  AND NOT EXISTS (
+      SELECT 1
+      FROM movimentacoes_estoque existing
+      WHERE existing.insumo_id = ingredient.id
+        AND existing.usuario_id = admin.id
+        AND existing.observacao = CONCAT(
+            'Recebimento demonstrativo da compra ', purchase.id, ' (', ingredient.nome, ')')
+  );
+
+INSERT INTO movimentacoes_estoque
+    (criado_em, observacao, quantidade, tipo, insumo_id, pedido_id, usuario_id)
+SELECT purchase.recebida_em,
+       CONCAT('Recebimento demonstrativo da compra ', purchase.id, ' (', ingredient.nome, ')'),
+       item.quantidade, 'ENTRADA', ingredient.id, NULL, admin.id
+FROM compras purchase
+JOIN itens_compra item ON item.compra_id = purchase.id
+JOIN insumos_estoque ingredient ON ingredient.id = item.insumo_id
+JOIN usuarios admin ON admin.id = purchase.usuario_id
+WHERE purchase.observacao LIKE 'Compra demonstrativa - %'
+  AND NOT EXISTS (
+      SELECT 1
+      FROM movimentacoes_estoque existing
+      WHERE existing.insumo_id = ingredient.id
+        AND existing.usuario_id = admin.id
+        AND existing.observacao = CONCAT(
+            'Recebimento demonstrativo da compra ', purchase.id, ' (', ingredient.nome, ')')
+  );
+
+INSERT INTO registros_preco (insumo_id, fornecedor_id, valor, `data`, observacao)
+SELECT ingredient.id, purchase.fornecedor_id, item.preco_unitario, purchase.recebida_em,
+       CONCAT('Compra demonstrativa ', purchase.id)
+FROM compras purchase
+JOIN itens_compra item ON item.compra_id = purchase.id
+JOIN insumos_estoque ingredient ON ingredient.id = item.insumo_id
+WHERE purchase.observacao LIKE 'Compra demonstrativa - %'
+  AND NOT EXISTS (
+      SELECT 1
+      FROM registros_preco existing
+      WHERE existing.insumo_id = ingredient.id
+        AND existing.fornecedor_id = purchase.fornecedor_id
+        AND existing.`data` = purchase.recebida_em
+        AND existing.observacao = CONCAT('Compra demonstrativa ', purchase.id)
   );
 
 INSERT INTO cupons (codigo, tipo, valor, valor_minimo, limite_usos, usos_realizados, expira_em, ativo, versao)

@@ -43,14 +43,16 @@ docker compose --env-file ../../.env.codespace exec -T mysql \
 ```
 
 O atalho `npm start` na raiz aplica essa carga automaticamente depois que a API
-cria o schema e antes de iniciar o Angular. A carga é segura para reaplicar.
+cria o schema e antes de iniciar o Angular. No container de produção, o seed
+também roda uma única vez por volume persistente, depois que a API cria o schema.
 
 A carga não altera nem recria o cardápio: associa fichas técnicas estimadas aos
 22 produtos atuais. Ela adiciona 65 insumos, 3 fornecedores fictícios e 585
 históricos de preço (65 insumos × 3 fornecedores × 3 datas). Também registra
-65 movimentos de saldo inicial e 3 cupons. Compras e despesas podem ser
-registradas pelos endpoints administrativos e não são incluídas na carga
-demonstrativa.
+65 movimentos de saldo inicial, 3 compras demonstrativas com 8 itens, mais
+8 movimentos de entrada e 8 preços associados às compras, além de 3 cupons.
+As compras são fictícias, totalizam R$ 876,70 e aparecem para fins de
+demonstração; despesas não são incluídas na carga.
 Quantidades e preços são sintéticos; os preços representam a unidade cadastrada
 (kg, litro ou unidade), não uma cotação real. O SQL pode ser reaplicado sem
 apagar dados nem duplicar as linhas demonstrativas. Não use esses valores como

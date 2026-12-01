@@ -3,6 +3,7 @@ set -Eeuo pipefail
 
 data_directory=/var/lib/mysql
 credentials_file="${data_directory}/.dahorta-db-credentials"
+seed_marker="${data_directory}/.dahorta-demo-seed-applied"
 mysql_pid=""
 api_pid=""
 
@@ -95,5 +96,51 @@ echo "MySQL pronto; iniciando a API na porta ${PORT:-8080}."
 gosu mysql env -u MYSQL_ROOT_PASSWORD -u MYSQL_PASSWORD -u MYSQL_USER \
   java -jar /app/dahorta-api.jar --server.port="${PORT:-8080}" &
 api_pid=$!
+
+api_ready=false
+for ((attempt = 0; attempt < 180; attempt++)); do
+  if curl --fail --silent --max-time 2 \
+    "http://127.0.0.1:${PORT:-8080}/api/v1/produtos" >/dev/null; then
+    api_ready=true
+    break
+  fi
+  if ! kill -0 "$api_pid" 2>/dev/null; then
+    wait "$api_pid" || true
+    echo "A API encerrou antes de inicializar o catálogo." >&2
+    exit 1
+  fi
+  sleep 2
+done
+
+if [[ "$api_ready" != true ]]; then
+  echo "A API não respondeu em /api/v1/produtos após 6 minutos." >&2
+  exit 1
+fi
+
+if [[ ! -s "$seed_marker" ]]; then
+  admin_count="$(MYSQL_PWD="$MYSQL_PASSWORD" mysql --protocol=TCP --host=127.0.0.1 \
+    --user="$MYSQL_USER" --database="$MYSQL_DATABASE" --batch --skip-column-names \
+    --execute="SELECT COUNT(*) FROM usuarios WHERE perfil = 'ADMIN' AND ativo = TRUE")"
+  if [[ "$admin_count" -lt 1 ]]; then
+    echo "Configure ADMIN_EMAIL/ADMIN_PASSWORD antes de aplicar a carga demonstrativa." >&2
+    exit 1
+  fi
+
+  echo "Aplicando carga demonstrativa única no banco persistente."
+  if ! MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --protocol=TCP --host=127.0.0.1 \
+    --user=root --database="$MYSQL_DATABASE" < /app/demo-seed.sql; then
+    echo "A carga demonstrativa falhou; será tentada novamente no próximo início." >&2
+    exit 1
+  fi
+
+  temporary_seed_marker="${seed_marker}.$$"
+  (
+    umask 077
+    printf 'demo-seed-v1\n' > "$temporary_seed_marker"
+  )
+  mv "$temporary_seed_marker" "$seed_marker"
+else
+  echo "Carga demonstrativa já aplicada neste volume; nenhuma linha será reaplicada."
+fi
 
 wait "$api_pid"
