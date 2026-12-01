@@ -317,6 +317,14 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
   }
 
   private matchesStreet(result: GeocodeResult, addr: Address) {
+    if (!this.matchesStreetAndCity(result, addr)) {
+      return false;
+    }
+
+    return !addr.neighborhood || this.matchesNeighborhood(result, addr);
+  }
+
+  private matchesStreetAndCity(result: GeocodeResult, addr: Address) {
     const resultAddress = result.address;
     if (!resultAddress || !this.matchesCity(result, addr)) {
       return false;
@@ -332,7 +340,7 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
       return false;
     }
 
-    return !addr.neighborhood || this.matchesNeighborhood(result, addr);
+    return true;
   }
 
   private matchesPostcode(result: GeocodeResult, addr: Address) {
@@ -345,7 +353,7 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
     return this.matchesCity(result, addr);
   }
 
-  private matchesPhotonAddress(feature: PhotonFeature, addr: Address) {
+  private matchesPhotonAddress(feature: PhotonFeature, addr: Address, requireNeighborhood = true) {
     const properties = feature.properties;
     const city = properties.city || properties.town || properties.village || properties.municipality;
     const inputCity = this.normalizeAddressPart(addr.city).replace(/\s+[a-z]{2}$/, '');
@@ -358,7 +366,7 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
     if (inputCity && !resultCity && inputZip !== resultZip) return false;
 
     const neighborhood = properties.district || properties.neighbourhood || properties.suburb || properties.locality;
-    if (addr.neighborhood && neighborhood
+    if (requireNeighborhood && addr.neighborhood && neighborhood
       && this.normalizeAddressPart(neighborhood) !== this.normalizeAddressPart(addr.neighborhood)) {
       return false;
     }
@@ -371,6 +379,13 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
 
     const number = properties.house_number || properties.housenumber;
     return !addr.number || !number || number.trim().toLowerCase() === addr.number.trim().toLowerCase();
+  }
+
+  private matchesPhotonStreet(feature: PhotonFeature, addr: Address) {
+    const street = feature.properties.street || feature.properties.road;
+    return street !== undefined
+      && this.normalizeAddressPart(street) === this.normalizeAddressPart(addr.street)
+      && this.matchesPhotonAddress(feature, addr, false);
   }
 
   private async geocodeWithPhoton(addr: Address, requestId: number) {
@@ -391,6 +406,14 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
           const number = feature.properties.house_number || feature.properties.housenumber;
           return !number || number.trim().toLowerCase() !== addr.number.trim().toLowerCase();
         }
+      });
+    }
+
+    if (addr.street) {
+      lookups.push({
+        query: [addr.street, addr.city, 'Brasil'].filter(Boolean).join(', '),
+        matches: feature => this.matchesPhotonStreet(feature, addr),
+        approximate: () => true
       });
     }
 
@@ -455,6 +478,13 @@ export class DeliveryMapComponent implements AfterViewInit, OnDestroy, OnInit {
         query: [street, addr.neighborhood, addr.city, addr.zipCode, 'Brasil'].filter(Boolean).join(', '),
         matches: (result: GeocodeResult) => this.matchesStreet(result, addr),
         approximate: (result: GeocodeResult) => !result.address?.house_number
+      });
+    }
+    if (addr.street) {
+      lookups.push({
+        query: [addr.street, addr.city, 'Brasil'].filter(Boolean).join(', '),
+        matches: (result: GeocodeResult) => this.matchesStreetAndCity(result, addr),
+        approximate: () => true
       });
     }
     if (addr.zipCode) {
